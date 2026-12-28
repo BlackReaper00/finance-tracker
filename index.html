@@ -164,9 +164,9 @@
         </div>
 
         <div class="stats-mini-grid" style="margin-top:0;margin-bottom:12px;">
-          <div><span class="muted">Total du mois</span><b id="calSumTotal">—</b></div>
-          <div><span class="muted">Opérations</span><b id="calSumCount">—</b></div>
-          <div><span class="muted">Jours dépensiers</span><b id="calSumDays">—</b></div>
+          <div><span class="muted">Total décaissé</span><b id="calSumTotal">—</b></div>
+          <div><span class="muted">Achats variables</span><b id="calSumPurchases">—</b></div>
+          <div><span class="muted">🔄 Abos prélevés</span><b id="calSumSubs" style="color:#c4b5fd;">—</b></div>
           <div><span class="muted">Plus gros jour</span><b id="calSumPeak">—</b></div>
         </div>
 
@@ -179,7 +179,8 @@
           <span><i class="cal-swatch s1"></i> &lt; 10 €</span>
           <span><i class="cal-swatch s2"></i> 10–25 €</span>
           <span><i class="cal-swatch s3"></i> &gt; 25 €</span>
-          <span>🔄 Prélèvement abo</span>
+          <span><i class="cal-swatch s-sub"></i> 🔄 Abo prélevé</span>
+          <span><i class="cal-swatch s-sub-due"></i> ⏳ Abo à venir</span>
         </div>
       </div>
 
@@ -207,9 +208,10 @@
         <div class="filter-row">
           <input type="search" id="expSearch" name="finance_exp_q" class="input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" readonly onfocus="this.removeAttribute('readonly')" placeholder="Filtrer par libellé, catégorie, compte...">
           <select id="expFilterStatus" class="input select-sm">
-            <option value="ALL">Toutes</option>
-            <option value="CONFIRMED">Confirmées</option>
-            <option value="SIM">Simulations</option>
+            <option value="ALL">Tout (Achats + Abos)</option>
+            <option value="CONFIRMED">Achats confirmés</option>
+            <option value="SUBS">🔄 Abos prélevés</option>
+            <option value="SIM">🧪 Simulations</option>
           </select>
         </div>
         <div id="expensesList" class="tx-list"></div>

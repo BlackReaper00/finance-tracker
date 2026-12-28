@@ -289,16 +289,21 @@ function renderCockpitActivity() {
       }).join('')
     : '<div class="empty-mini">Aucun prélèvement à venir.</div>';
 
-  const recent = (state.data?.expenses || []).filter((e) => e.confirmed).slice(0, 3);
+  const recentPaidSubs = buildPaidSubsRange(state.data?.subscriptions, -1, 0);
+  const recent = [
+    ...(state.data?.expenses || []).filter((e) => e.confirmed),
+    ...recentPaidSubs
+  ].sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 4);
+
   $('recentTxList').innerHTML = recent.length
     ? recent.map((e) => `
-      <div class="mini-row">
+      <div class="mini-row" style="${e.isSub ? 'border-color:rgba(167,139,250,0.45);background:rgba(139,92,246,0.1);' : ''}">
         <div class="mini-row-left">
-          <b>${esc(e.label)}</b>
-          <span class="muted">${esc(e.date)} • ${esc(e.account)}</span>
+          <b>${e.isSub ? '🔄 ' : ''}${esc(e.label)}</b>
+          <span class="muted">${esc(e.date)} • ${esc(e.account)}${e.isSub ? ' • Abo prélevé' : ''}</span>
         </div>
         <div class="mini-row-right">
-          <b class="tx-amount neg" style="font-size:13px;">-${eur(e.amount)}</b>
+          <b class="tx-amount ${e.isSub ? 'sub-amt' : 'neg'}" style="font-size:13px;">-${eur(e.amount)}</b>
         </div>
       </div>`).join('')
     : '<div class="empty-mini">Aucune dépense confirmée.</div>';
@@ -326,13 +331,33 @@ function renderSubscriptions() {
     : '<div class="empty-mini">Aucun abonnement.</div>';
 }
 
-function getSubDaysInMonth(subs, year, month) {
-  const days = new Map();
+function buildSubOccurrencesForMonth(subs, year, month) {
+  const items = [];
   const monthStart = new Date(year, month, 1);
   const monthEnd = new Date(year, month + 1, 0);
   const daysInMonth = monthEnd.getDate();
+  const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}`;
+  const todayStr = todayIso();
 
   (subs || []).filter((s) => s.active).forEach((s) => {
+    const pushOcc = (dayNum) => {
+      const iso = `${monthPrefix}-${String(dayNum).padStart(2, '0')}`;
+      items.push({
+        id: `AUTO-${s.id}-${iso}`,
+        subId: s.id,
+        date: iso,
+        day: dayNum,
+        label: s.name,
+        category: s.category || 'Abonnement',
+        amount: Number(s.monthly || 0),
+        account: s.account || 'BoursoBank',
+        cycleDays: s.cycleDays || 30,
+        isSub: true,
+        confirmed: true,
+        paid: iso <= todayStr
+      });
+    };
+
     if (s.cycleDays === 28 && s.anchorDate) {
       const p = s.anchorDate.split('-').map(Number);
       if (p.length === 3) {
@@ -341,9 +366,7 @@ function getSubDaysInMonth(subs, year, month) {
         while (cur < monthStart && guard < 400) { cur.setDate(cur.getDate() + 28); guard++; }
         while (cur > monthEnd && guard < 800) { cur.setDate(cur.getDate() - 28); guard++; }
         while (cur >= monthStart && cur <= monthEnd && guard < 900) {
-          const d = cur.getDate();
-          if (!days.has(d)) days.set(d, []);
-          days.get(d).push(s.name);
+          pushOcc(cur.getDate());
           cur.setDate(cur.getDate() + 28);
           guard++;
         }
@@ -351,10 +374,27 @@ function getSubDaysInMonth(subs, year, month) {
       }
     }
     const d = Math.min(Math.max(1, Number(s.day) || 1), daysInMonth);
-    if (!days.has(d)) days.set(d, []);
-    days.get(d).push(s.name);
+    pushOcc(d);
   });
-  return days;
+  return items;
+}
+
+function buildPaidSubsRange(subs, startMonthOffset, endMonthOffset) {
+  const now = new Date();
+  const out = [];
+  for (let off = startMonthOffset; off <= endMonthOffset; off++) {
+    const d = new Date(now.getFullYear(), now.getMonth() + off, 1);
+    buildSubOccurrencesForMonth(subs, d.getFullYear(), d.getMonth())
+      .filter((x) => x.paid)
+      .forEach((x) => out.push(x));
+  }
+  return out;
+}
+
+function fmtCompactEur(n) {
+  const v = Number(n || 0);
+  if (v >= 100) return `${Math.round(v)}€`;
+  return `${v % 1 === 0 ? v.toFixed(0) : v.toFixed(2).replace('.', ',')}€`;
 }
 
 function fmtDayHuman(iso) {
@@ -374,49 +414,69 @@ function renderExpenseCalendar() {
   const mode = $('expFilterStatus').value;
   const exps = (state.data?.expenses || []).filter((e) => {
     if (!String(e.date || '').startsWith(monthPrefix)) return false;
+    if (mode === 'SUBS') return false;
     if (mode === 'CONFIRMED' && !e.confirmed) return false;
     if (mode === 'SIM' && e.confirmed) return false;
     return true;
   });
 
-  // Agréger par jour (zéro empilement dans les cases !)
+  const subOccs = mode === 'SIM'
+    ? []
+    : buildSubOccurrencesForMonth(state.data?.subscriptions, y, m);
+
+  // Agréger par jour (achats + abonnements distincts, zéro empilement)
   const byDay = new Map();
-  let totalConfirmed = 0;
-  let totalOps = 0;
+  const ensureDay = (d) => {
+    if (!byDay.has(d)) byDay.set(d, { purchaseAmt: 0, simAmt: 0, purchaseCount: 0, paidSubAmt: 0, dueSubAmt: 0, subs: [] });
+    return byDay.get(d);
+  };
+
+  let totalPurchases = 0;
+  let totalPaidSubs = 0;
+  let paidSubsCount = 0;
+
   exps.forEach((e) => {
     const day = Number(String(e.date).slice(8, 10));
     if (!day) return;
-    if (!byDay.has(day)) byDay.set(day, { confirmedAmt: 0, simAmt: 0, count: 0, confirmedCount: 0 });
-    const entry = byDay.get(day);
-    entry.count += 1;
+    const entry = ensureDay(day);
+    entry.purchaseCount += 1;
     if (e.confirmed) {
-      entry.confirmedAmt += e.amount;
-      entry.confirmedCount += 1;
-      totalConfirmed += e.amount;
+      entry.purchaseAmt += e.amount;
+      totalPurchases += e.amount;
     } else {
       entry.simAmt += e.amount;
     }
-    totalOps += 1;
   });
 
+  subOccs.forEach((sub) => {
+    const entry = ensureDay(sub.day);
+    entry.subs.push(sub);
+    if (sub.paid) {
+      entry.paidSubAmt += sub.amount;
+      totalPaidSubs += sub.amount;
+      paidSubsCount += 1;
+    } else {
+      entry.dueSubAmt += sub.amount;
+    }
+  });
+
+  const totalOutflow = totalPurchases + totalPaidSubs;
   let peakDay = null;
   let peakAmt = 0;
-  let spendingDays = 0;
   byDay.forEach((v, d) => {
-    if (v.confirmedAmt > 0) spendingDays += 1;
-    if (v.confirmedAmt > peakAmt) { peakAmt = v.confirmedAmt; peakDay = d; }
+    const dayReal = v.purchaseAmt + v.paidSubAmt;
+    if (dayReal > peakAmt) { peakAmt = dayReal; peakDay = d; }
   });
 
   const daysInMonth = new Date(y, m + 1, 0).getDate();
-  $('calSumTotal').textContent = totalConfirmed > 0 ? `-${eur(totalConfirmed)}` : '0,00 €';
-  $('calSumCount').textContent = `${totalOps} op${totalOps > 1 ? 's' : ''}`;
-  $('calSumDays').textContent = `${spendingDays} / ${daysInMonth} j`;
+  $('calSumTotal').textContent = totalOutflow > 0 ? `-${eur(totalOutflow)}` : '0,00 €';
+  $('calSumPurchases').textContent = totalPurchases > 0 ? `-${eur(totalPurchases)}` : '0,00 €';
+  $('calSumSubs').textContent = totalPaidSubs > 0 ? `-${eur(totalPaidSubs)} (${paidSubsCount})` : '0,00 €';
   $('calSumPeak').textContent = peakDay
     ? `${String(peakDay).padStart(2, '0')}/${String(m + 1).padStart(2, '0')} (${eur(peakAmt)})`
     : '—';
 
-  const subDays = getSubDaysInMonth(state.data?.subscriptions, y, m);
-  const firstDow = (new Date(y, m, 1).getDay() + 6) % 7; // 0 = Lundi .. 6 = Dimanche
+  const firstDow = (new Date(y, m, 1).getDay() + 6) % 7;
   const todayStr = todayIso();
 
   let html = '';
@@ -426,29 +486,36 @@ function renderExpenseCalendar() {
   for (let d = 1; d <= daysInMonth; d++) {
     const iso = `${monthPrefix}-${String(d).padStart(2, '0')}`;
     const info = byDay.get(d);
-    const subList = subDays.get(d);
-    const amt = info ? info.confirmedAmt : 0;
-    const heat = amt >= 25 ? 'heat-3' : amt >= 10 ? 'heat-2' : amt > 0 ? 'heat-1' : '';
+    const purchAmt = info ? info.purchaseAmt : 0;
+    const paidSubAmt = info ? info.paidSubAmt : 0;
+    const dueSubAmt = info ? info.dueSubAmt : 0;
+    const totalCount = info ? (info.purchaseCount + info.subs.filter((s) => s.paid).length) : 0;
+    const heat = purchAmt >= 25 ? 'heat-3' : purchAmt >= 10 ? 'heat-2' : purchAmt > 0 ? 'heat-1' : '';
+    const subCls = paidSubAmt > 0 ? 'has-sub-paid' : (dueSubAmt > 0 ? 'has-sub-due' : '');
     const isToday = iso === todayStr;
     const isSel = iso === state.selectedDay;
-    const titleParts = [];
-    if (info) titleParts.push(`${info.count} dépense(s) : ${eur(amt || info.simAmt)}`);
-    if (subList) titleParts.push(`Abo : ${subList.join(', ')}`);
+
+    const tip = [];
+    if (purchAmt > 0) tip.push(`Achats : -${eur(purchAmt)}`);
+    if (info && info.subs.length) {
+      info.subs.forEach((s) => tip.push(`${s.paid ? '🔄 Prélevé' : '⏳ À venir'} : ${s.label} (-${eur(s.amount)})`));
+    }
 
     html += `
-      <button type="button" class="cal-cell ${heat} ${isToday ? 'today' : ''} ${isSel ? 'selected' : ''}"
-        data-cal-day="${iso}" title="${esc(titleParts.join(' • ') || iso)}">
+      <button type="button" class="cal-cell ${heat} ${subCls} ${isToday ? 'today' : ''} ${isSel ? 'selected' : ''}"
+        data-cal-day="${iso}" title="${esc(tip.join(' • ') || iso)}">
         <div class="cal-top">
           <span class="cal-day-num">${d}</span>
           <span class="cal-badges">
-            ${subList ? '<span class="cal-sub-dot" title="Prélèvement abonnement">🔄</span>' : ''}
-            ${info && info.count > 1 ? `<span class="cal-count">×${info.count}</span>` : ''}
+            ${totalCount > 1 ? `<span class="cal-count">×${totalCount}</span>` : ''}
           </span>
         </div>
         <div>
-          ${amt > 0
-            ? `<div class="cal-amt">-${amt >= 100 ? Math.round(amt) : amt.toFixed(amt % 1 === 0 ? 0 : 2)}€</div>`
-            : (info && info.simAmt > 0 ? `<div class="cal-sim-only">🧪 ${info.simAmt.toFixed(0)}€</div>` : '')}
+          ${paidSubAmt > 0 ? `<div class="cal-sub-pill">🔄 -${fmtCompactEur(paidSubAmt)}</div>` : ''}
+          ${paidSubAmt === 0 && dueSubAmt > 0 ? `<div class="cal-sub-pill due">⏳ ${fmtCompactEur(dueSubAmt)}</div>` : ''}
+          ${purchAmt > 0
+            ? `<div class="cal-amt">-${fmtCompactEur(purchAmt)}</div>`
+            : (info && info.simAmt > 0 && paidSubAmt === 0 ? `<div class="cal-sim-only">🧪 ${fmtCompactEur(info.simAmt)}</div>` : '')}
         </div>
       </button>`;
   }
@@ -465,11 +532,22 @@ function renderExpenses() {
   $('scopeMonth').classList.toggle('active-scope', state.expScope === 'month' && !state.selectedDay);
   $('scopeAll').classList.toggle('active-scope', state.expScope === 'all' && !state.selectedDay);
 
-  const list = (state.data?.expenses || []).filter((e) => {
+  // Construire les abonnements déjà prélevés correspondant à la période affichée (0 doublon en BDD !)
+  const paidSubs = state.expScope === 'all' && !state.selectedDay
+    ? buildPaidSubsRange(state.data?.subscriptions, -3, 0)
+    : buildSubOccurrencesForMonth(state.data?.subscriptions, state.calYear, state.calMonth).filter((s) => s.paid);
+
+  const combined = [
+    ...(state.data?.expenses || []),
+    ...paidSubs
+  ].sort((a, b) => String(b.date).localeCompare(String(a.date)) || (b.isSub ? 1 : 0) - (a.isSub ? 1 : 0));
+
+  const list = combined.filter((e) => {
     if (state.selectedDay && e.date !== state.selectedDay) return false;
     if (!state.selectedDay && state.expScope === 'month' && !String(e.date || '').startsWith(monthPrefix)) return false;
-    if (mode === 'CONFIRMED' && !e.confirmed) return false;
-    if (mode === 'SIM' && e.confirmed) return false;
+    if (mode === 'CONFIRMED' && (e.isSub || !e.confirmed)) return false;
+    if (mode === 'SUBS' && !e.isSub) return false;
+    if (mode === 'SIM' && (e.isSub || e.confirmed)) return false;
     if (!q) return true;
     return `${e.label} ${e.category} ${e.account} ${e.date}`.toLowerCase().includes(q);
   });
@@ -478,7 +556,10 @@ function renderExpenses() {
   const banner = $('selectedDayBanner');
   if (state.selectedDay) {
     const dayTotal = list.filter((x) => x.confirmed).reduce((s, x) => s + x.amount, 0);
-    $('selectedDayText').textContent = `📅 ${fmtDayHuman(state.selectedDay)} — ${list.length} opération(s)${dayTotal > 0 ? ' • -' + eur(dayTotal) : ''}`;
+    const dueOnDay = buildSubOccurrencesForMonth(state.data?.subscriptions, state.calYear, state.calMonth)
+      .filter((s) => s.date === state.selectedDay && !s.paid);
+    const extraDue = dueOnDay.length ? ` • ⏳ À venir : ${dueOnDay.map((s) => `${s.label} (-${eur(s.amount)})`).join(', ')}` : '';
+    $('selectedDayText').textContent = `📅 ${fmtDayHuman(state.selectedDay)} — ${list.length} opération(s)${dayTotal > 0 ? ' • -' + eur(dayTotal) : ''}${extraDue}`;
     banner.classList.remove('hidden');
   } else {
     banner.classList.add('hidden');
@@ -487,15 +568,14 @@ function renderExpenses() {
   $('journalSubLbl').textContent = state.selectedDay
     ? `Détail du ${fmtDayHuman(state.selectedDay)}`
     : (state.expScope === 'month'
-        ? `${list.length} opération(s) sur ${$('calMonthLbl').textContent} — regroupées par jour`
+        ? `${list.length} opération(s) (achats + abos prélevés) sur ${$('calMonthLbl').textContent}`
         : `${list.length} opération(s) au total — regroupées par jour`);
 
   if (!list.length) {
-    $('expensesList').innerHTML = '<div class="empty-mini">Aucune dépense sur cette période / ce filtre.</div>';
+    $('expensesList').innerHTML = '<div class="empty-mini">Aucune dépense ni abonnement prélevé sur cette date / ce filtre.</div>';
     return;
   }
 
-  // Regroupement par date + pagination anti-surcharge
   const sliced = state.selectedDay ? list : list.slice(0, state.expLimit);
   const groups = new Map();
   sliced.forEach((e) => {
@@ -507,15 +587,30 @@ function renderExpenses() {
   let html = '';
   groups.forEach((items, dateIso) => {
     const dayConfTotal = items.filter((i) => i.confirmed).reduce((s, i) => s + i.amount, 0);
+    const hasSub = items.some((i) => i.isSub);
     const collapsed = !state.selectedDay && state.collapsedDays.has(dateIso);
     html += `
       <div class="day-group ${collapsed ? 'collapsed' : ''}" data-day-group="${esc(dateIso)}">
         <div class="day-group-head" data-toggle-day="${esc(dateIso)}">
-          <span>${collapsed ? '▸' : '▾'} 📅 ${esc(fmtDayHuman(dateIso))} <span class="muted">(${items.length} op${items.length > 1 ? 's' : ''})</span></span>
+          <span>${collapsed ? '▸' : '▾'} 📅 ${esc(fmtDayHuman(dateIso))} <span class="muted">(${items.length} op${items.length > 1 ? 's' : ''})</span> ${hasSub ? '<span class="sub-badge-pill">🔄 Abo</span>' : ''}</span>
           <span class="${dayConfTotal > 0 ? 'tx-amount neg' : 'muted'}" style="font-size:13px;">${dayConfTotal > 0 ? '-' + eur(dayConfTotal) : 'Simulation'}</span>
         </div>
         <div class="day-group-body">
-          ${items.map((e) => `
+          ${items.map((e) => e.isSub ? `
+            <div class="tx-item is-sub">
+              <div class="tx-left">
+                <span class="tx-title">🔄 ${esc(e.label)}</span>
+                <div class="tx-meta">
+                  <span class="sub-badge-pill">Abonnement prélevé • Auto</span>
+                  <span>🏷️ ${esc(e.category)}</span>
+                  <span>💳 ${esc(e.account)}</span>
+                  <span>${e.cycleDays === 28 ? 'Cycle 28 jours' : 'Mensuel'}</span>
+                </div>
+              </div>
+              <div class="tx-right">
+                <span class="tx-amount sub-amt">-${eur(e.amount)}</span>
+              </div>
+            </div>` : `
             <div class="tx-item">
               <div class="tx-left">
                 <span class="tx-title">${esc(e.label)}</span>
