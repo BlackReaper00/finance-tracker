@@ -4,7 +4,7 @@ const STORAGE = {
   CACHE: 'fintracker_cache_v1'
 };
 
-const DEFAULT_API_URL = '';
+const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbxAmRvMv_qBlPLRp6fNHw8qEaJmJW7dPIueBL2q44b7wYBLDIMcLcDlZ7jGFAVp0cQljg/exec';
 
 const state = {
   view: 'cockpit',
@@ -365,7 +365,7 @@ $('qaTransfer').addEventListener('click', () => switchView('transfers'));
 $('qaSim').addEventListener('click', () => switchView('patrimoine'));
 $('btnRefresh').addEventListener('click', () => loadAll(false));
 $('btnSettings').addEventListener('click', () => {
-  $('cfgUrl').value = getApiUrl();
+  $('cfgUrl').value = DEFAULT_API_URL || getApiUrl();
   $('cfgToken').value = getApiToken();
   openModal('settingsModal');
 });
