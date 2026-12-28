@@ -110,11 +110,191 @@ function renderAll() {
       </div>`).join('')
     : '<div class="empty-mini">Aucune dépense confirmée enregistrée.</div>';
 
+  renderFundsDonut();
+  renderCockpitActivity();
   renderSubscriptions();
   renderExpenses();
   renderIncomes();
   renderPatrimoine();
   renderTransfers();
+}
+
+function renderFundsDonut() {
+  const d = state.data;
+  if (!d) return;
+  const k = d.kpis || {};
+  const pat = d.patrimoine || {};
+  const peaCash = Number(pat.peaCash || 0);
+  const peaTitles = Math.max(0, Number(pat.peaTotal || 0) - peaCash);
+
+  const slices = [
+    { id: 'livret', name: 'Livret A (SG)', value: Math.max(0, Number(k.livretASolde || 0)), color: '#10b981' },
+    { id: 'bourso', name: 'BoursoBank', value: Math.max(0, Number(k.boursoSolde || 0)), color: '#3b82f6' },
+    { id: 'sg', name: 'SG **** 3234', value: Math.max(0, Number(k.sgSolde || 0)), color: '#f59e0b' },
+    peaTitles > 0
+      ? { id: 'pea_cash', name: 'PEA Espèces', value: Math.max(0, peaCash), color: '#8b5cf6' }
+      : { id: 'pea', name: 'PEA BoursoBank', value: Math.max(0, Number(k.peaSolde || 0)), color: '#8b5cf6' }
+  ];
+  if (peaTitles > 0) {
+    slices.push({ id: 'pea_etf', name: 'PEA Titres ETF', value: peaTitles, color: '#ec4899' });
+  }
+
+  const total = slices.reduce((s, x) => s + x.value, 0);
+  const savePct = total > 0 ? Math.round(((Number(k.epargnePea || 0)) / total) * 100) : 0;
+  $('donutRatioBadge').textContent = `Épargne & PEA : ${savePct} %`;
+
+  const wrap = $('fundsDonutWrap');
+  const legend = $('fundsDonutLegend');
+  if (total <= 0) {
+    wrap.innerHTML = '<div class="empty-mini">Aucun fond</div>';
+    legend.innerHTML = '';
+    return;
+  }
+
+  const r = 68;
+  const C = 2 * Math.PI * r;
+  const nonZero = slices.filter((s) => s.value > 0);
+  const gap = nonZero.length > 1 ? 3 : 0;
+  let offset = 0;
+
+  const paths = nonZero.map((s) => {
+    const rawLen = (s.value / total) * C;
+    const drawLen = Math.max(2, rawLen - gap);
+    const seg = `<circle class="donut-seg" data-slice="${s.id}" cx="92" cy="92" r="${r}" fill="none"
+      stroke="${s.color}" stroke-width="24" stroke-linecap="butt"
+      stroke-dasharray="${drawLen.toFixed(2)} ${(C - drawLen).toFixed(2)}"
+      stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 92 92)"/>`;
+    offset += rawLen;
+    return seg;
+  }).join('');
+
+  wrap.innerHTML = `
+    <svg class="donut-svg" viewBox="0 0 184 184" aria-label="Répartition de tous tes fonds">
+      <circle cx="92" cy="92" r="${r}" fill="none" stroke="rgba(148,163,184,0.12)" stroke-width="24"/>
+      ${paths}
+    </svg>
+    <div class="donut-center">
+      <span class="donut-center-lbl" id="donutCenterLbl">Total fonds</span>
+      <span class="donut-center-val" id="donutCenterVal">${eur(total)}</span>
+      <span class="donut-center-pct" id="donutCenterPct">100 %</span>
+    </div>`;
+
+  legend.innerHTML = slices.map((s) => {
+    const pct = total > 0 ? ((s.value / total) * 100).toFixed(1) : '0.0';
+    return `
+      <div class="legend-row" data-slice="${s.id}">
+        <div class="legend-left">
+          <span class="legend-dot" style="background:${s.color}"></span>
+          <span class="legend-name">${esc(s.name)}</span>
+        </div>
+        <div class="legend-right">
+          <span class="legend-amt">${eur(s.value)}</span>
+          <span class="legend-pct">${pct} %</span>
+        </div>
+      </div>`;
+  }).join('');
+
+  const setFocus = (id) => {
+    const s = slices.find((x) => x.id === id);
+    wrap.querySelectorAll('.donut-seg').forEach((el) => {
+      const match = el.dataset.slice === id;
+      el.classList.toggle('dim', Boolean(id) && !match);
+      el.setAttribute('stroke-width', match ? '28' : '24');
+    });
+    legend.querySelectorAll('.legend-row').forEach((el) => {
+      el.classList.toggle('active', el.dataset.slice === id);
+    });
+    if (s) {
+      $('donutCenterLbl').textContent = s.name;
+      $('donutCenterVal').textContent = eur(s.value);
+      $('donutCenterPct').textContent = `${((s.value / total) * 100).toFixed(1)} %`;
+    } else {
+      $('donutCenterLbl').textContent = 'Total fonds';
+      $('donutCenterVal').textContent = eur(total);
+      $('donutCenterPct').textContent = '100 %';
+    }
+  };
+
+  wrap.querySelectorAll('.donut-seg').forEach((el) => {
+    el.addEventListener('mouseenter', () => setFocus(el.dataset.slice));
+    el.addEventListener('mouseleave', () => setFocus(null));
+    el.addEventListener('click', () => setFocus(el.dataset.slice));
+  });
+  legend.querySelectorAll('.legend-row').forEach((el) => {
+    el.addEventListener('mouseenter', () => setFocus(el.dataset.slice));
+    el.addEventListener('mouseleave', () => setFocus(null));
+    el.addEventListener('click', () => setFocus(el.dataset.slice));
+  });
+}
+
+function nextBillingDate(sub) {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (sub.cycleDays === 28 && sub.anchorDate) {
+    const p = sub.anchorDate.split('-').map(Number);
+    if (p.length === 3) {
+      const cur = new Date(p[0], p[1] - 1, p[2]);
+      while (cur <= today) cur.setDate(cur.getDate() + 28);
+      return cur;
+    }
+  }
+  const day = Math.max(1, Math.min(31, Number(sub.day) || 1));
+  let y = today.getFullYear(), m = today.getMonth();
+  let d = new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate()));
+  if (d <= today) {
+    m += 1;
+    if (m > 11) { m = 0; y += 1; }
+    d = new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate()));
+  }
+  return d;
+}
+
+function renderCockpitActivity() {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const subs = (state.data?.subscriptions || [])
+    .filter((s) => s.active)
+    .map((s) => {
+      const dt = nextBillingDate(s);
+      const diff = Math.round((dt - today) / 86400000);
+      return { ...s, nextDate: dt, daysLeft: diff };
+    })
+    .sort((a, b) => a.daysLeft - b.daysLeft);
+
+  $('nextBillSummary').textContent = subs.length
+    ? `Prochain : ${subs[0].name} (J-${subs[0].daysLeft})`
+    : 'Aucun abonnement actif';
+
+  $('upcomingBillsList').innerHTML = subs.length
+    ? subs.slice(0, 3).map((s) => {
+        const dStr = s.nextDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
+        return `
+          <div class="mini-row">
+            <div class="mini-row-left">
+              <b>${esc(s.name)}</b>
+              <span class="muted">${esc(s.account)} • le ${dStr}${s.cycleDays === 28 ? ' (28j)' : ''}</span>
+            </div>
+            <div class="mini-row-right">
+              <span class="due-chip ${s.daysLeft <= 7 ? 'soon' : ''}">J-${s.daysLeft}</span>
+              <b>-${eur(s.monthly)}</b>
+            </div>
+          </div>`;
+      }).join('')
+    : '<div class="empty-mini">Aucun prélèvement à venir.</div>';
+
+  const recent = (state.data?.expenses || []).filter((e) => e.confirmed).slice(0, 3);
+  $('recentTxList').innerHTML = recent.length
+    ? recent.map((e) => `
+      <div class="mini-row">
+        <div class="mini-row-left">
+          <b>${esc(e.label)}</b>
+          <span class="muted">${esc(e.date)} • ${esc(e.account)}</span>
+        </div>
+        <div class="mini-row-right">
+          <b class="tx-amount neg" style="font-size:13px;">-${eur(e.amount)}</b>
+        </div>
+      </div>`).join('')
+    : '<div class="empty-mini">Aucune dépense confirmée.</div>';
 }
 
 function renderSubscriptions() {

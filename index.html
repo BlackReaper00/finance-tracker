@@ -68,6 +68,33 @@
       <div class="panel-grid">
         <div class="panel">
           <div class="panel-head">
+            <div>
+              <h2>🍩 Répartition de tous mes fonds</h2>
+              <p class="panel-sub">Trésorerie, Livret A et PEA réunis (survole ou clique une part)</p>
+            </div>
+            <span class="pill-badge ok" id="donutRatioBadge">Épargne : —</span>
+          </div>
+          <div class="donut-layout">
+            <div class="donut-svg-wrap" id="fundsDonutWrap"></div>
+            <div class="donut-legend" id="fundsDonutLegend"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2>📅 Échéances & Activité récente</h2>
+            <span class="muted" id="nextBillSummary">Prochain prélèvement</span>
+          </div>
+          <div class="mini-section-title">Prochains prélèvements</div>
+          <div id="upcomingBillsList" class="mini-list"></div>
+          <div class="mini-section-title" style="margin-top:12px;">Dernières dépenses</div>
+          <div id="recentTxList" class="mini-list"></div>
+        </div>
+      </div>
+
+      <div class="panel-grid">
+        <div class="panel">
+          <div class="panel-head">
             <h2>🎯 Budget Mensuel (<span id="budgetCapLbl">100 €</span>)</h2>
             <div style="display:flex;gap:6px;align-items:center;">
               <span class="pill-badge" id="budgetResteBadge">Reste : —</span>
