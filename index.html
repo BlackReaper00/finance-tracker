@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090d16">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Finance Tracker">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="manifest" href="./manifest.json">
+  <title>Finance Tracker — Trésorerie, Livret A & PEA</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <img src="./icon.svg" alt="Logo" class="brand-logo">
+        <div>
+          <h1>Finance Tracker</h1>
+          <div class="brand-sub" id="syncBadge">Non connecté — clique sur ⚙️</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button class="btn-emerald btn-sm" id="btnQuickExpense">+ Dépense</button>
+        <button class="icon-btn" id="btnRefresh" title="Actualiser">🔄</button>
+        <button class="icon-btn" id="btnSettings" title="Configuration API">⚙️</button>
+      </div>
+    </div>
+
+    <nav class="nav-tabs" id="navTabs">
+      <button class="nav-tab active" data-view="cockpit">🏠 Cockpit</button>
+      <button class="nav-tab" data-view="expenses">💸 Dépenses & Abos</button>
+      <button class="nav-tab" data-view="incomes">💰 Revenus & Aides</button>
+      <button class="nav-tab" data-view="patrimoine">📈 Livret A & PEA</button>
+      <button class="nav-tab" data-view="transfers">🔄 Virements</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- ===== VUE 1 : COCKPIT ===== -->
+    <section id="view-cockpit" class="view active">
+      <div class="hero-grid">
+        <div class="hero-card hero-net">
+          <span class="hero-label">Patrimoine Net Total</span>
+          <strong class="hero-val" id="heroNet">—</strong>
+          <span class="hero-sub">Trésorerie + Livret A + PEA</span>
+        </div>
+        <div class="hero-card hero-cash">
+          <span class="hero-label">Trésorerie Réelle Disponible</span>
+          <strong class="hero-val" id="heroCash">—</strong>
+          <div class="split-row">
+            <span>SG : <b id="valSg">—</b></span>
+            <span>Bourso : <b id="valBourso">—</b></span>
+          </div>
+        </div>
+        <div class="hero-card hero-save">
+          <span class="hero-label">Épargne & PEA Consolidés</span>
+          <strong class="hero-val" id="heroSave">—</strong>
+          <div class="split-row">
+            <span>Livret A : <b id="valLivret">—</b></span>
+            <span>PEA : <b id="valPea">—</b></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-grid">
+        <div class="panel">
+          <div class="panel-head">
+            <h2>🎯 Budget Mensuel (Plafond 100 €)</h2>
+            <span class="pill-badge" id="budgetResteBadge">Reste : —</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="budgetBar" style="width:0%"></div>
+          </div>
+          <div class="stats-mini-grid">
+            <div><span class="muted">Achats mois</span><b id="statAchats">—</b></div>
+            <div><span class="muted">Abos prélevés</span><b id="statAbosPaid">—</b></div>
+            <div><span class="muted">Abos restants</span><b id="statAbosLeft">—</b></div>
+            <div><span class="muted">Runway cash</span><b id="statRunway">—</b></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2>📊 Dépenses par catégorie</h2>
+            <span class="muted" id="statAbosTotal">Abos : —/mois</span>
+          </div>
+          <div id="categoryBars" class="cat-bars">
+            <div class="empty-mini">Connecte ton API (⚙️) pour charger tes données.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>⚡ Actions rapides</h2>
+        </div>
+        <div class="quick-actions">
+          <button class="btn-primary" id="qaExpense">+ Ajouter une dépense</button>
+          <button class="btn-emerald" id="qaIncome">+ Enregistrer un revenu / aide</button>
+          <button class="btn-secondary" id="qaTransfer">🔄 Faire un virement interne</button>
+          <button class="btn-secondary" id="qaSim">📈 Simulateur ETF / Livret A</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== VUE 2 : DÉPENSES & ABONNEMENTS ===== -->
+    <section id="view-expenses" class="view">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>🔄 Abonnements & charges fixes</h2>
+          <span class="pill-badge" id="subsSummary">—</span>
+        </div>
+        <div id="subsList" class="subs-grid"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>🧾 Journal des dépenses</h2>
+          <button class="btn-primary btn-sm" id="btnAddExpense2">+ Nouvelle dépense</button>
+        </div>
+        <div class="filter-row">
+          <input type="search" id="expSearch" class="input" placeholder="Filtrer par libellé, catégorie, compte...">
+          <select id="expFilterStatus" class="input select-sm">
+            <option value="ALL">Toutes</option>
+            <option value="CONFIRMED">Confirmées</option>
+            <option value="SIM">Simulations</option>
+          </select>
+        </div>
+        <div id="expensesList" class="tx-list"></div>
+      </div>
+    </section>
+
+    <!-- ===== VUE 3 : REVENUS & AIDES ===== -->
+    <section id="view-incomes" class="view">
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>💰 Revenus, Intérim, CEJ & Extras</h2>
+            <p class="panel-sub">Sécurité anti-faux solde : seul le statut « 🟢 Encaissé » augmente ta trésorerie réelle.</p>
+          </div>
+          <button class="btn-emerald btn-sm" id="btnAddIncome">+ Ajouter</button>
+        </div>
+        <div id="incomesList" class="tx-list"></div>
+      </div>
+    </section>
+
+    <!-- ===== VUE 4 : PATRIMOINE & PEA ===== -->
+    <section id="view-patrimoine" class="view">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>🏦 Livret A — Société Générale (1,7 % net)</h2>
+          <button class="btn-secondary btn-sm" id="btnEditLivretGoal">✏️ Objectif</button>
+        </div>
+        <div class="livret-row">
+          <div>
+            <strong class="big-num" id="livretBal">—</strong>
+            <span class="muted">sur <b id="livretGoal">—</b></span>
+          </div>
+          <span class="pill-badge ok" id="livretPct">0 %</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill emerald" id="livretBar" style="width:0%"></div>
+        </div>
+        <div class="muted" id="livretInterest" style="margin-top:8px;font-size:12.5px;">Intérêts estimés / an : —</div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>📈 Portefeuille PEA BoursoBank (Cours Live)</h2>
+            <p class="panel-sub">Espèces PEA : <b id="peaCashVal">—</b> • Total PEA : <b id="peaTotalVal">—</b> • Plus-value : <b id="peaPnlVal">—</b></p>
+          </div>
+        </div>
+        <div id="etfGrid" class="etf-grid"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>🚀 Simulateur Intérêts Composés (Objectif Patrimoine)</h2>
+          <select id="simStrategy" class="input select-sm">
+            <option value="mix">Mix 70% MSCI World / 30% Nasdaq (~9,8%/an)</option>
+            <option value="world">100% MSCI World — WPEA (~8%/an)</option>
+            <option value="sp500">100% S&P 500 — ESE (~10%/an)</option>
+            <option value="nasdaq">100% Nasdaq-100 — PUST (~14%/an)</option>
+            <option value="livret">100% Livret A (1,7%/an — plafond 22 950 €)</option>
+          </select>
+        </div>
+        <div class="sim-controls">
+          <div>
+            <label class="field-label">Apport mensuel : <b id="simMonthlyLbl">300 € / mois</b></label>
+            <input type="range" id="simMonthly" min="50" max="1500" step="25" value="300">
+          </div>
+          <div>
+            <label class="field-label">Horizon : <b id="simYearsLbl">15 ans</b></label>
+            <input type="range" id="simYears" min="3" max="30" step="1" value="15">
+          </div>
+        </div>
+        <div class="sim-kpis">
+          <div><span class="muted">Capital versé</span><strong id="simInvested">—</strong></div>
+          <div><span class="muted">Gains composés</span><strong class="txt-emerald" id="simGains">—</strong></div>
+          <div><span class="muted">Valeur finale</span><strong class="txt-blue" id="simFinal">—</strong></div>
+        </div>
+        <div id="simChart" class="sim-chart"></div>
+      </div>
+    </section>
+
+    <!-- ===== VUE 5 : VIREMENTS INTERNES ===== -->
+    <section id="view-transfers" class="view">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>🔄 Nouveau virement interne (sans impact budget)</h2>
+        </div>
+        <form id="transferForm" class="transfer-form">
+          <div class="form-row">
+            <div>
+              <label class="field-label">Compte source</label>
+              <select id="trFrom" class="input"></select>
+            </div>
+            <div>
+              <label class="field-label">Compte destination</label>
+              <select id="trTo" class="input"></select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div>
+              <label class="field-label">Montant (€)</label>
+              <input type="number" step="0.01" min="0.01" id="trAmount" class="input" placeholder="10.00" required>
+            </div>
+            <div>
+              <label class="field-label">Motif</label>
+              <input type="text" id="trNote" class="input" placeholder="Épargne Livret A, DCA PEA..." value="Virement interne">
+            </div>
+          </div>
+          <div class="sim-preview" id="trPreview">Choisis les comptes et un montant pour simuler les soldes.</div>
+          <button type="submit" class="btn-emerald" id="btnSubmitTransfer">✅ Valider le virement</button>
+        </form>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>📜 Historique des virements</h2></div>
+        <div id="transfersList" class="tx-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===== MODAL NOUVELLE DÉPENSE ===== -->
+  <div class="modal-backdrop hidden" id="expenseModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h2>💸 Nouvelle dépense</h2>
+        <button class="close-btn" data-close="expenseModal">✕</button>
+      </div>
+      <form id="expenseForm" class="modal-body">
+        <div class="form-row">
+          <div>
+            <label class="field-label">Date</label>
+            <input type="date" id="expDate" class="input" required>
+          </div>
+          <div>
+            <label class="field-label">Montant (€) *</label>
+            <input type="number" step="0.01" min="0.01" id="expAmount" class="input" required placeholder="4.50">
+          </div>
+        </div>
+        <label class="field-label">Libellé précis *</label>
+        <input type="text" id="expLabel" class="input" required placeholder="Ex: Franprix, McDo, Câble USB-C...">
+        <div class="form-row">
+          <div>
+            <label class="field-label">Catégorie</label>
+            <select id="expCategory" class="input">
+              <option>Micro-plaisir / Snack</option>
+              <option>Fast-Food / Sortie</option>
+              <option>Alimentation / Vital</option>
+              <option>Sport & Santé</option>
+              <option>Mobilité / Transport</option>
+              <option>Outil / Investissement IT</option>
+              <option>Plaisir / Collection</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">Compte débité</label>
+            <select id="expAccount" class="input">
+              <option value="BoursoBank">BoursoBank</option>
+              <option value="SG **** 3234">SG **** 3234</option>
+            </select>
+          </div>
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="expConfirmed" checked>
+          <span>✅ Confirmé (déduit du solde réel) — décoche pour mode Simulation</span>
+        </label>
+        <div class="modal-foot" style="padding:12px 0 0;border:0;">
+          <button type="button" class="btn-secondary" data-close="expenseModal">Annuler</button>
+          <button type="submit" class="btn-emerald" id="btnSaveExp">Enregistrer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== MODAL NOUVEAU REVENU ===== -->
+  <div class="modal-backdrop hidden" id="incomeModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h2>💰 Nouveau revenu / aide</h2>
+        <button class="close-btn" data-close="incomeModal">✕</button>
+      </div>
+      <form id="incomeForm" class="modal-body">
+        <div class="form-row">
+          <div>
+            <label class="field-label">Type</label>
+            <select id="incSection" class="input">
+              <option value="regular">Salaire / Intérim / Aide CEJ</option>
+              <option value="annexe">Revenu annexe / Cadeau / Vente</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">Montant (€) *</label>
+            <input type="number" step="0.01" min="0.01" id="incAmount" class="input" required placeholder="150.00">
+          </div>
+        </div>
+        <label class="field-label">Libellé *</label>
+        <input type="text" id="incLabel" class="input" required placeholder="Ex: Mission DPS Intérim, Allocation CEJ...">
+        <div class="form-row">
+          <div>
+            <label class="field-label">Date</label>
+            <input type="date" id="incDate" class="input" required>
+          </div>
+          <div>
+            <label class="field-label">Compte crédité</label>
+            <select id="incAccount" class="input">
+              <option value="BoursoBank">BoursoBank</option>
+              <option value="SG **** 3234">SG **** 3234</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div>
+            <label class="field-label">Statut</label>
+            <select id="incStatus" class="input">
+              <option value="🟢 Encaissé (Sur Compte)">🟢 Encaissé (Sur Compte)</option>
+              <option value="⏳ En attente">⏳ En attente (Pipeline)</option>
+              <option value="📝 Dossier à valider">📝 Dossier à valider</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">Source</label>
+            <input type="text" id="incSource" class="input" placeholder="Ex: DPS Intérim, Mission Locale...">
+          </div>
+        </div>
+        <div class="modal-foot" style="padding:12px 0 0;border:0;">
+          <button type="button" class="btn-secondary" data-close="incomeModal">Annuler</button>
+          <button type="submit" class="btn-emerald" id="btnSaveInc">Enregistrer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== MODAL ÉDITION ETF ===== -->
+  <div class="modal-backdrop hidden" id="etfModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="etfModalTitle">Mettre à jour l'ETF</h2>
+        <button class="close-btn" data-close="etfModal">✕</button>
+      </div>
+      <form id="etfForm" class="modal-body">
+        <input type="hidden" id="etfRow">
+        <div class="form-row">
+          <div>
+            <label class="field-label">Nombre de parts</label>
+            <input type="number" step="0.0001" min="0" id="etfShares" class="input" required>
+          </div>
+          <div>
+            <label class="field-label">PRU moyen (€)</label>
+            <input type="number" step="0.01" min="0" id="etfPru" class="input" required>
+          </div>
+        </div>
+        <div class="modal-foot" style="padding:12px 0 0;border:0;">
+          <button type="button" class="btn-secondary" data-close="etfModal">Annuler</button>
+          <button type="submit" class="btn-primary" id="btnSaveEtf">Mettre à jour</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== MODAL CONFIG API ===== -->
+  <div class="modal-backdrop hidden" id="settingsModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h2>⚙️ Connexion Backend Finance</h2>
+        <button class="close-btn" data-close="settingsModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="panel-sub">Stocké uniquement dans ton navigateur (<code>localStorage</code>), jamais sur GitHub.</p>
+        <label class="field-label">URL Web App Apps Script</label>
+        <input type="url" id="cfgUrl" class="input" placeholder="https://script.google.com/macros/s/.../exec">
+        <label class="field-label">Code secret (API_TOKEN)</label>
+        <input type="password" id="cfgToken" class="input" placeholder="FIN-..." autocomplete="off">
+      </div>
+      <div class="modal-foot">
+        <button class="btn-secondary" data-close="settingsModal">Fermer</button>
+        <button class="btn-primary" id="btnSaveApi">Connecter</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="./app.js"></script>
+</body>
+</html>

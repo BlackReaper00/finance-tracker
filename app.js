@@ -1,0 +1,543 @@
+const STORAGE = {
+  URL: 'fintracker_api_url',
+  TOKEN: 'fintracker_api_token',
+  CACHE: 'fintracker_cache_v1'
+};
+
+const DEFAULT_API_URL = '';
+
+const state = {
+  view: 'cockpit',
+  data: null
+};
+
+const $ = (id) => document.getElementById(id);
+const eur = (n) => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(Number(n || 0));
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+function getApiUrl() { return (localStorage.getItem(STORAGE.URL) || DEFAULT_API_URL || '').trim(); }
+function getApiToken() { return (localStorage.getItem(STORAGE.TOKEN) || '').trim(); }
+
+function showToast(msg, type = '') {
+  const el = $('toast');
+  el.textContent = msg;
+  el.className = 'toast ' + type;
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => el.classList.add('hidden'), 3800);
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+async function apiPost(body) {
+  const url = getApiUrl();
+  const token = getApiToken();
+  if (!url || !token) {
+    openModal('settingsModal');
+    throw new Error("Configure d'abord l'URL et le code secret (⚙️).");
+  }
+  const res = await fetch(url, { method: 'POST', body: JSON.stringify({ ...body, token }) });
+  const json = await res.json();
+  if (json.status !== 'ok') throw new Error(json.message || 'Erreur API');
+  return json;
+}
+
+async function loadAll(silent = false) {
+  if (!getApiUrl() || !getApiToken()) {
+    $('syncBadge').textContent = 'Non connecté — clique sur ⚙️';
+    openModal('settingsModal');
+    return;
+  }
+  try {
+    const data = await apiPost({ action: 'bootstrap' });
+    state.data = data;
+    try { localStorage.setItem(STORAGE.CACHE, JSON.stringify(data)); } catch {}
+    renderAll();
+    if (!silent) showToast('✅ Finances synchronisées', 'ok');
+  } catch (err) {
+    showToast('❌ ' + err.message, 'err');
+  }
+}
+
+function switchView(v) {
+  state.view = v;
+  document.querySelectorAll('.nav-tab').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+  document.querySelectorAll('.view').forEach((s) => s.classList.toggle('active', s.id === 'view-' + v));
+  if (v === 'patrimoine') renderSimulator();
+}
+
+function renderAll() {
+  const d = state.data;
+  if (!d) return;
+  const k = d.kpis || {};
+  $('syncBadge').textContent = `Connecté • Sync ${d.updatedAt || ''}`;
+
+  // Hero
+  $('heroNet').textContent = eur(k.patrimoineNet);
+  $('heroCash').textContent = eur(k.tresorerie);
+  $('valSg').textContent = eur(k.sgSolde);
+  $('valBourso').textContent = eur(k.boursoSolde);
+  $('heroSave').textContent = eur(k.epargnePea);
+  $('valLivret').textContent = eur(k.livretASolde);
+  $('valPea').textContent = eur(k.peaSolde);
+
+  // Budget
+  const pct = Math.min(100, Math.max(0, Math.round(((100 - k.resteBudget) / 100) * 100)));
+  const bar = $('budgetBar');
+  bar.style.width = pct + '%';
+  bar.className = 'progress-fill' + (pct >= 80 ? ' warn' : '');
+  const rb = $('budgetResteBadge');
+  rb.textContent = `Reste : ${eur(k.resteBudget)}`;
+  rb.className = 'pill-badge ' + (k.resteBudget < 15 ? 'err' : k.resteBudget < 35 ? 'warn' : 'ok');
+
+  $('statAchats').textContent = eur(k.achatsMois);
+  $('statAbosPaid').textContent = eur(k.abosPrelevesMois);
+  $('statAbosLeft').textContent = eur(k.abosRestantsMois);
+  $('statRunway').textContent = `${Number(k.runwayMois || 0).toFixed(1)} mois`;
+  $('statAbosTotal').textContent = `Abos : ${eur(k.abosMois)}/mois (${eur(k.abosAn)}/an)`;
+
+  // Catégories
+  const cats = (d.categories || []).filter((c) => c.total > 0).sort((a, b) => b.total - a.total);
+  const maxCat = cats.length ? cats[0].total : 1;
+  $('categoryBars').innerHTML = cats.length
+    ? cats.map((c) => `
+      <div class="cat-row">
+        <div class="cat-top"><span>${esc(c.name)}</span><b>${eur(c.total)}</b></div>
+        <div class="cat-track"><div class="cat-fill" style="width:${Math.round((c.total / maxCat) * 100)}%"></div></div>
+      </div>`).join('')
+    : '<div class="empty-mini">Aucune dépense confirmée enregistrée.</div>';
+
+  renderSubscriptions();
+  renderExpenses();
+  renderIncomes();
+  renderPatrimoine();
+  renderTransfers();
+}
+
+function renderSubscriptions() {
+  const subs = state.data?.subscriptions || [];
+  const activeCount = subs.filter((s) => s.active).length;
+  $('subsSummary').textContent = `${activeCount} actif(s) • ${eur(state.data?.kpis?.abosMois)}/mois`;
+  $('subsList').innerHTML = subs.map((s) => `
+    <div class="sub-card ${s.active ? '' : 'paused'}">
+      <div class="sub-head">
+        <strong>${esc(s.name)}</strong>
+        <button class="btn-sm ${s.active ? 'btn-emerald' : 'btn-secondary'}" data-toggle-sub="${s.row}" data-active="${s.active ? '1' : '0'}">
+          ${s.active ? '🟢 Actif' : '⏸️ Suspendu'}
+        </button>
+      </div>
+      <div class="sub-price">${eur(s.monthly)} <span class="muted">/ mois</span></div>
+      <div class="muted">${esc(s.account)} • Le ${esc(s.day || '—')} • ${eur(s.yearly)}/an</div>
+    </div>`).join('');
+}
+
+function renderExpenses() {
+  const q = ($('expSearch').value || '').trim().toLowerCase();
+  const mode = $('expFilterStatus').value;
+  const list = (state.data?.expenses || []).filter((e) => {
+    if (mode === 'CONFIRMED' && !e.confirmed) return false;
+    if (mode === 'SIM' && e.confirmed) return false;
+    if (!q) return true;
+    return `${e.label} ${e.category} ${e.account} ${e.date}`.toLowerCase().includes(q);
+  });
+
+  $('expensesList').innerHTML = list.length
+    ? list.map((e) => `
+      <div class="tx-item">
+        <div class="tx-left">
+          <span class="tx-title">${esc(e.label)}</span>
+          <div class="tx-meta">
+            <span>📅 ${esc(e.date)}</span>
+            <span>🏷️ ${esc(e.category)}</span>
+            <span>💳 ${esc(e.account)}</span>
+            <span>${e.confirmed ? '✅ Confirmé' : '🧪 Simulation'}</span>
+          </div>
+        </div>
+        <div class="tx-right">
+          <span class="tx-amount ${e.confirmed ? 'neg' : 'sim'}">-${eur(e.amount)}</span>
+          <button class="btn-secondary btn-sm" data-toggle-exp="${e.row}" data-confirmed="${e.confirmed ? '1' : '0'}" title="Basculer Confirmé / Simulation">
+            ${e.confirmed ? '🧪' : '✅'}
+          </button>
+          <button class="btn-danger btn-sm" data-del-exp="${e.row}" title="Supprimer">🗑️</button>
+        </div>
+      </div>`).join('')
+    : '<div class="empty-mini">Aucune dépense sur ce filtre.</div>';
+}
+
+function renderIncomes() {
+  const list = state.data?.incomes || [];
+  $('incomesList').innerHTML = list.length
+    ? list.map((inc) => `
+      <div class="tx-item">
+        <div class="tx-left">
+          <span class="tx-title">${esc(inc.label)}</span>
+          <div class="tx-meta">
+            <span>📅 ${esc(inc.date)}</span>
+            <span>🏷️ ${esc(inc.category)}</span>
+            <span>💳 ${esc(inc.account)}</span>
+            <span>${esc(inc.status)}</span>
+          </div>
+        </div>
+        <div class="tx-right">
+          <span class="tx-amount ${inc.received ? 'pos' : 'sim'}">+${eur(inc.amount)}</span>
+          ${inc.received
+            ? `<button class="btn-secondary btn-sm" data-inc-row="${inc.row}" data-next="⏳ En attente">⏳</button>`
+            : `<button class="btn-emerald btn-sm" data-inc-row="${inc.row}" data-next="🟢 Encaissé (Sur Compte)">🟢 Encaisser</button>`}
+        </div>
+      </div>`).join('')
+    : '<div class="empty-mini">Aucun revenu enregistré pour le moment.</div>';
+}
+
+function renderPatrimoine() {
+  const pat = state.data?.patrimoine;
+  if (!pat) return;
+  const la = pat.livretA;
+  const pct = la.goal > 0 ? Math.min(100, (la.balance / la.goal) * 100) : 0;
+  $('livretBal').textContent = eur(la.balance);
+  $('livretGoal').textContent = eur(la.goal);
+  $('livretPct').textContent = pct.toFixed(1) + ' %';
+  $('livretBar').style.width = pct + '%';
+  $('livretInterest').textContent = `Intérêts estimés / an (${(la.rate * 100).toFixed(1)} %) : +${eur(la.annualInterest)}`;
+
+  $('peaCashVal').textContent = eur(pat.peaCash);
+  $('peaTotalVal').textContent = eur(pat.peaTotal);
+  $('peaPnlVal').textContent = (pat.peaPnl >= 0 ? '+' : '') + eur(pat.peaPnl);
+
+  $('etfGrid').innerHTML = (pat.etfs || []).map((etf) => `
+    <div class="etf-card">
+      <div class="etf-top">
+        <strong>${esc(etf.ticker)}</strong>
+        <span class="etf-price">${eur(etf.price)}</span>
+      </div>
+      <div class="split-row">
+        <span>Parts : <b>${etf.shares}</b></span>
+        <span>PRU : <b>${eur(etf.pru)}</b></span>
+        <span>Valeur : <b>${eur(etf.value)}</b></span>
+      </div>
+      <button class="btn-secondary btn-sm" data-edit-etf="${etf.row}" data-ticker="${esc(etf.ticker)}" data-shares="${etf.shares}" data-pru="${etf.pru}">
+        ✏️ Mettre à jour mes parts
+      </button>
+    </div>`).join('');
+
+  renderSimulator();
+}
+
+function renderSimulator() {
+  const monthly = Number($('simMonthly').value || 300);
+  const years = Number($('simYears').value || 15);
+  const strat = $('simStrategy').value;
+  $('simMonthlyLbl').textContent = `${monthly} € / mois`;
+  $('simYearsLbl').textContent = `${years} ans`;
+
+  const rates = { mix: 0.098, world: 0.08, sp500: 0.10, nasdaq: 0.14, livret: 0.017 };
+  const cap = strat === 'livret' ? 22950 : 150000;
+  const r = (rates[strat] || 0.098) / 12;
+  const startBal = strat === 'livret'
+    ? Number(state.data?.patrimoine?.livretA?.balance || 50)
+    : Number(state.data?.patrimoine?.peaTotal || 10);
+
+  let bal = startBal;
+  let invested = startBal;
+  const pts = [{ y: 0, bal, invested }];
+
+  for (let m = 1; m <= years * 12; m++) {
+    const contrib = invested < cap ? Math.min(monthly, cap - invested) : 0;
+    bal = (bal + contrib) * (1 + r);
+    invested += contrib;
+    if (m % 12 === 0) pts.push({ y: m / 12, bal, invested });
+  }
+
+  $('simInvested').textContent = eur(invested);
+  $('simGains').textContent = '+' + eur(Math.max(0, bal - invested));
+  $('simFinal').textContent = eur(bal);
+
+  // SVG Chart
+  const W = 680, H = 200, pad = 28;
+  const maxY = Math.max(1000, bal);
+  const xOf = (i) => pad + (i / Math.max(1, pts.length - 1)) * (W - pad * 2);
+  const yOf = (v) => H - pad - (v / maxY) * (H - pad * 2);
+
+  const lineVal = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(p.bal).toFixed(1)}`).join(' ');
+  const areaVal = `${lineVal} L${xOf(pts.length - 1).toFixed(1)},${H - pad} L${pad},${H - pad} Z`;
+  const lineInv = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(p.invested).toFixed(1)}`).join(' ');
+
+  $('simChart').innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
+      <defs>
+        <linearGradient id="areaG" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#10b981" stop-opacity="0.35"/>
+          <stop offset="100%" stop-color="#10b981" stop-opacity="0.02"/>
+        </linearGradient>
+      </defs>
+      <path d="${areaVal}" fill="url(#areaG)"/>
+      <path d="${lineInv}" fill="none" stroke="#64748b" stroke-width="2" stroke-dasharray="5 5"/>
+      <path d="${lineVal}" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round"/>
+      <text x="${pad}" y="18" fill="#94a3b8" font-size="11">Vert : Valeur totale (${eur(bal)}) • Pointillés : Capital versé (${eur(invested)})</text>
+      <text x="${pad}" y="${H - 8}" fill="#64748b" font-size="11">Aujourd'hui</text>
+      <text x="${W - pad}" y="${H - 8}" text-anchor="end" fill="#64748b" font-size="11">Dans ${years} ans</text>
+    </svg>`;
+}
+
+function renderTransfers() {
+  const accounts = state.data?.accounts || [];
+  const opts = accounts.map((a) => `<option value="${esc(a.name)}">${esc(a.name)} (${eur(a.balance)})</option>`).join('');
+  if (accounts.length) {
+    const prevFrom = $('trFrom').value;
+    const prevTo = $('trTo').value;
+    $('trFrom').innerHTML = opts;
+    $('trTo').innerHTML = opts;
+    $('trFrom').value = prevFrom || accounts[0]?.name || '';
+    $('trTo').value = prevTo || accounts[2]?.name || accounts[1]?.name || '';
+  }
+  updateTransferPreview();
+
+  const list = state.data?.transfers || [];
+  $('transfersList').innerHTML = list.length
+    ? list.map((t) => `
+      <div class="tx-item">
+        <div class="tx-left">
+          <span class="tx-title">${esc(t.from)} → ${esc(t.to)}</span>
+          <div class="tx-meta"><span>📅 ${esc(t.date)}</span><span>📝 ${esc(t.note)}</span><span>${esc(t.check || t.status)}</span></div>
+        </div>
+        <div class="tx-right"><span class="tx-amount pos">${eur(t.amount)}</span></div>
+      </div>`).join('')
+    : '<div class="empty-mini">Aucun virement enregistré.</div>';
+}
+
+function updateTransferPreview() {
+  const accounts = state.data?.accounts || [];
+  const fromAcc = accounts.find((a) => a.name === $('trFrom').value);
+  const toAcc = accounts.find((a) => a.name === $('trTo').value);
+  const amt = Number($('trAmount').value || 0);
+  const box = $('trPreview');
+
+  if (!fromAcc || !toAcc) return;
+  if (fromAcc.name === toAcc.name) {
+    box.className = 'sim-preview err';
+    box.textContent = '⚠️ Choisis deux comptes différents.';
+    return;
+  }
+  if (amt <= 0) {
+    box.className = 'sim-preview';
+    box.innerHTML = `Disponible max sur <b>${esc(fromAcc.name)}</b> : <b>${eur(fromAcc.available)}</b> (seuil min. ${eur(fromAcc.minThreshold)}).`;
+    return;
+  }
+  const newFrom = fromAcc.balance - amt;
+  const newTo = toAcc.balance + amt;
+  const ok = newFrom >= fromAcc.minThreshold;
+  box.className = 'sim-preview ' + (ok ? 'ok' : 'err');
+  box.innerHTML = `${ok ? '🟢 Virement autorisé (seuils respectés)' : '🔴 Attention : seuil minimum dépassé !'}<br>
+    ${esc(fromAcc.name)} : ${eur(fromAcc.balance)} → <b>${eur(newFrom)}</b><br>
+    ${esc(toAcc.name)} : ${eur(toAcc.balance)} → <b>${eur(newTo)}</b>`;
+}
+
+function openModal(id) { $(id).classList.remove('hidden'); }
+function closeModal(id) { $(id).classList.add('hidden'); }
+
+// ===== EVENTS =====
+$('navTabs').addEventListener('click', (e) => {
+  const b = e.target.closest('.nav-tab');
+  if (b) switchView(b.dataset.view);
+});
+
+const openExpModal = () => {
+  $('expDate').value = todayIso();
+  $('expAmount').value = '';
+  $('expLabel').value = '';
+  $('expConfirmed').checked = true;
+  openModal('expenseModal');
+};
+$('btnQuickExpense').addEventListener('click', openExpModal);
+$('qaExpense').addEventListener('click', openExpModal);
+$('btnAddExpense2').addEventListener('click', openExpModal);
+
+const openIncModal = () => {
+  $('incDate').value = todayIso();
+  $('incAmount').value = '';
+  $('incLabel').value = '';
+  $('incSource').value = '';
+  openModal('incomeModal');
+};
+$('qaIncome').addEventListener('click', openIncModal);
+$('btnAddIncome').addEventListener('click', openIncModal);
+$('qaTransfer').addEventListener('click', () => switchView('transfers'));
+$('qaSim').addEventListener('click', () => switchView('patrimoine'));
+$('btnRefresh').addEventListener('click', () => loadAll(false));
+$('btnSettings').addEventListener('click', () => {
+  $('cfgUrl').value = getApiUrl();
+  $('cfgToken').value = getApiToken();
+  openModal('settingsModal');
+});
+
+$('expSearch').addEventListener('input', renderExpenses);
+$('expFilterStatus').addEventListener('change', renderExpenses);
+$('simMonthly').addEventListener('input', renderSimulator);
+$('simYears').addEventListener('input', renderSimulator);
+$('simStrategy').addEventListener('change', renderSimulator);
+$('trFrom').addEventListener('change', updateTransferPreview);
+$('trTo').addEventListener('change', updateTransferPreview);
+$('trAmount').addEventListener('input', updateTransferPreview);
+
+$('expenseForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = $('btnSaveExp');
+  btn.disabled = true;
+  try {
+    await apiPost({
+      action: 'add_expense',
+      date: $('expDate').value,
+      amount: $('expAmount').value,
+      label: $('expLabel').value,
+      category: $('expCategory').value,
+      account: $('expAccount').value,
+      confirmed: $('expConfirmed').checked
+    });
+    closeModal('expenseModal');
+    showToast('✅ Dépense enregistrée !', 'ok');
+    await loadAll(true);
+  } catch (err) {
+    showToast('❌ ' + err.message, 'err');
+  } finally { btn.disabled = false; }
+});
+
+$('incomeForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = $('btnSaveInc');
+  btn.disabled = true;
+  try {
+    await apiPost({
+      action: 'add_income',
+      section: $('incSection').value,
+      date: $('incDate').value,
+      amount: $('incAmount').value,
+      label: $('incLabel').value,
+      account: $('incAccount').value,
+      status: $('incStatus').value,
+      source: $('incSource').value
+    });
+    closeModal('incomeModal');
+    showToast('✅ Revenu enregistré !', 'ok');
+    await loadAll(true);
+  } catch (err) {
+    showToast('❌ ' + err.message, 'err');
+  } finally { btn.disabled = false; }
+});
+
+$('transferForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = $('btnSubmitTransfer');
+  btn.disabled = true;
+  try {
+    await apiPost({
+      action: 'add_transfer',
+      from: $('trFrom').value,
+      to: $('trTo').value,
+      amount: $('trAmount').value,
+      note: $('trNote').value,
+      date: todayIso()
+    });
+    $('trAmount').value = '';
+    showToast('✅ Virement validé et soldes recalculés !', 'ok');
+    await loadAll(true);
+  } catch (err) {
+    showToast('❌ ' + err.message, 'err');
+  } finally { btn.disabled = false; }
+});
+
+$('subsList').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-toggle-sub]');
+  if (!b) return;
+  b.disabled = true;
+  try {
+    await apiPost({ action: 'update_sub', row: Number(b.dataset.toggleSub), active: b.dataset.active !== '1' });
+    showToast('✅ Abonnement mis à jour', 'ok');
+    await loadAll(true);
+  } catch (err) { showToast('❌ ' + err.message, 'err'); b.disabled = false; }
+});
+
+$('expensesList').addEventListener('click', async (e) => {
+  const tBtn = e.target.closest('[data-toggle-exp]');
+  if (tBtn) {
+    tBtn.disabled = true;
+    try {
+      await apiPost({ action: 'update_expense_status', row: Number(tBtn.dataset.toggleExp), confirmed: tBtn.dataset.confirmed !== '1' });
+      showToast('✅ Statut modifié', 'ok');
+      await loadAll(true);
+    } catch (err) { showToast('❌ ' + err.message, 'err'); tBtn.disabled = false; }
+    return;
+  }
+  const dBtn = e.target.closest('[data-del-exp]');
+  if (dBtn && confirm('Supprimer cette dépense ?')) {
+    dBtn.disabled = true;
+    try {
+      await apiPost({ action: 'delete_expense', row: Number(dBtn.dataset.delExp) });
+      showToast('🗑️ Dépense supprimée', 'ok');
+      await loadAll(true);
+    } catch (err) { showToast('❌ ' + err.message, 'err'); dBtn.disabled = false; }
+  }
+});
+
+$('incomesList').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-inc-row]');
+  if (!b) return;
+  b.disabled = true;
+  try {
+    await apiPost({ action: 'update_income_status', row: Number(b.dataset.incRow), status: b.dataset.next });
+    showToast('✅ Statut du revenu mis à jour', 'ok');
+    await loadAll(true);
+  } catch (err) { showToast('❌ ' + err.message, 'err'); b.disabled = false; }
+});
+
+$('etfGrid').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-edit-etf]');
+  if (!b) return;
+  $('etfModalTitle').textContent = `Modifier — ${b.dataset.ticker}`;
+  $('etfRow').value = b.dataset.editEtf;
+  $('etfShares').value = b.dataset.shares;
+  $('etfPru').value = b.dataset.pru;
+  openModal('etfModal');
+});
+
+$('etfForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = $('btnSaveEtf');
+  btn.disabled = true;
+  try {
+    await apiPost({ action: 'update_etf', row: Number($('etfRow').value), shares: $('etfShares').value, pru: $('etfPru').value });
+    closeModal('etfModal');
+    showToast('✅ Portefeuille PEA mis à jour', 'ok');
+    await loadAll(true);
+  } catch (err) { showToast('❌ ' + err.message, 'err'); } finally { btn.disabled = false; }
+});
+
+$('btnEditLivretGoal').addEventListener('click', async () => {
+  const cur = state.data?.patrimoine?.livretA?.goal || 10000;
+  const val = prompt('Nouvel objectif cible Livret A (€) :', cur);
+  if (!val || isNaN(Number(val))) return;
+  try {
+    await apiPost({ action: 'update_livret_goal', goal: Number(val) });
+    showToast('✅ Objectif Livret A mis à jour', 'ok');
+    await loadAll(true);
+  } catch (err) { showToast('❌ ' + err.message, 'err'); }
+});
+
+$('btnSaveApi').addEventListener('click', async () => {
+  const url = $('cfgUrl').value.trim();
+  const token = $('cfgToken').value.trim();
+  if (!url || !token) return showToast('Renseigne les deux champs.', 'err');
+  localStorage.setItem(STORAGE.URL, url);
+  localStorage.setItem(STORAGE.TOKEN, token);
+  closeModal('settingsModal');
+  await loadAll(false);
+});
+
+document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => closeModal(b.dataset.close)));
+document.querySelectorAll('.modal-backdrop').forEach((bg) => bg.addEventListener('click', (e) => { if (e.target === bg) bg.classList.add('hidden'); }));
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+try {
+  const cached = JSON.parse(localStorage.getItem(STORAGE.CACHE) || 'null');
+  if (cached) { state.data = cached; renderAll(); }
+} catch {}
+loadAll(true);
