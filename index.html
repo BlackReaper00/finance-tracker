@@ -151,9 +151,59 @@
 
       <div class="panel">
         <div class="panel-head">
-          <h2>🧾 Journal des dépenses</h2>
-          <button class="btn-primary btn-sm" id="btnAddExpense2">+ Nouvelle dépense</button>
+          <div>
+            <h2>📅 Calendrier des dépenses</h2>
+            <p class="panel-sub">Chaque case résume le total du jour (clique sur une date pour filtrer le journal sans surcharge)</p>
+          </div>
+          <div class="cal-nav">
+            <button class="btn-secondary btn-sm" id="calPrev" title="Mois précédent">◀</button>
+            <strong class="cal-month-lbl" id="calMonthLbl">—</strong>
+            <button class="btn-secondary btn-sm" id="calNext" title="Mois suivant">▶</button>
+            <button class="btn-secondary btn-sm" id="calToday">Aujourd'hui</button>
+          </div>
         </div>
+
+        <div class="stats-mini-grid" style="margin-top:0;margin-bottom:12px;">
+          <div><span class="muted">Total du mois</span><b id="calSumTotal">—</b></div>
+          <div><span class="muted">Opérations</span><b id="calSumCount">—</b></div>
+          <div><span class="muted">Jours dépensiers</span><b id="calSumDays">—</b></div>
+          <div><span class="muted">Plus gros jour</span><b id="calSumPeak">—</b></div>
+        </div>
+
+        <div class="cal-weekdays">
+          <span>Lun</span><span>Mar</span><span>Mer</span><span>Jeu</span><span>Ven</span><span>Sam</span><span>Dim</span>
+        </div>
+        <div id="calGrid" class="cal-grid"></div>
+
+        <div class="cal-legend">
+          <span><i class="cal-swatch s1"></i> &lt; 10 €</span>
+          <span><i class="cal-swatch s2"></i> 10–25 €</span>
+          <span><i class="cal-swatch s3"></i> &gt; 25 €</span>
+          <span>🔄 Prélèvement abo</span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>🧾 Journal des dépenses</h2>
+            <p class="panel-sub" id="journalSubLbl">Regroupé par jour</p>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button class="btn-secondary btn-sm active-scope" id="scopeMonth">📅 Mois affiché</button>
+            <button class="btn-secondary btn-sm" id="scopeAll">🗂️ Tout</button>
+            <button class="btn-primary btn-sm" id="btnAddExpense2">+ Nouvelle</button>
+          </div>
+        </div>
+
+        <div id="selectedDayBanner" class="day-banner hidden">
+          <span id="selectedDayText"></span>
+          <div style="display:flex;gap:6px;">
+            <button class="btn-emerald btn-sm" id="btnAddForDay">+ Ajouter ce jour</button>
+            <button class="btn-secondary btn-sm" id="btnClearDay">✕ Tout le mois</button>
+          </div>
+        </div>
+
         <div class="filter-row">
           <input type="search" id="expSearch" name="finance_exp_q" class="input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" readonly onfocus="this.removeAttribute('readonly')" placeholder="Filtrer par libellé, catégorie, compte...">
           <select id="expFilterStatus" class="input select-sm">

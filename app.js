@@ -6,9 +6,16 @@ const STORAGE = {
 
 const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbxAmRvMv_qBlPLRp6fNHw8qEaJmJW7dPIueBL2q44b7wYBLDIMcLcDlZ7jGFAVp0cQljg/exec';
 
+const nowInit = new Date();
 const state = {
   view: 'cockpit',
-  data: null
+  data: null,
+  calYear: nowInit.getFullYear(),
+  calMonth: nowInit.getMonth(), // 0..11
+  selectedDay: null, // 'YYYY-MM-DD' or null
+  expScope: 'month', // 'month' | 'all'
+  expLimit: 30,
+  collapsedDays: new Set()
 };
 
 const $ = (id) => document.getElementById(id);
@@ -319,37 +326,221 @@ function renderSubscriptions() {
     : '<div class="empty-mini">Aucun abonnement.</div>';
 }
 
+function getSubDaysInMonth(subs, year, month) {
+  const days = new Map();
+  const monthStart = new Date(year, month, 1);
+  const monthEnd = new Date(year, month + 1, 0);
+  const daysInMonth = monthEnd.getDate();
+
+  (subs || []).filter((s) => s.active).forEach((s) => {
+    if (s.cycleDays === 28 && s.anchorDate) {
+      const p = s.anchorDate.split('-').map(Number);
+      if (p.length === 3) {
+        const cur = new Date(p[0], p[1] - 1, p[2]);
+        let guard = 0;
+        while (cur < monthStart && guard < 400) { cur.setDate(cur.getDate() + 28); guard++; }
+        while (cur > monthEnd && guard < 800) { cur.setDate(cur.getDate() - 28); guard++; }
+        while (cur >= monthStart && cur <= monthEnd && guard < 900) {
+          const d = cur.getDate();
+          if (!days.has(d)) days.set(d, []);
+          days.get(d).push(s.name);
+          cur.setDate(cur.getDate() + 28);
+          guard++;
+        }
+        return;
+      }
+    }
+    const d = Math.min(Math.max(1, Number(s.day) || 1), daysInMonth);
+    if (!days.has(d)) days.set(d, []);
+    days.get(d).push(s.name);
+  });
+  return days;
+}
+
+function fmtDayHuman(iso) {
+  const p = String(iso || '').split('-').map(Number);
+  if (p.length !== 3) return iso;
+  const d = new Date(p[0], p[1] - 1, p[2]);
+  return d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function renderExpenseCalendar() {
+  const y = state.calYear;
+  const m = state.calMonth;
+  const monthPrefix = `${y}-${String(m + 1).padStart(2, '0')}`;
+  const monthDate = new Date(y, m, 1);
+  $('calMonthLbl').textContent = monthDate.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+
+  const mode = $('expFilterStatus').value;
+  const exps = (state.data?.expenses || []).filter((e) => {
+    if (!String(e.date || '').startsWith(monthPrefix)) return false;
+    if (mode === 'CONFIRMED' && !e.confirmed) return false;
+    if (mode === 'SIM' && e.confirmed) return false;
+    return true;
+  });
+
+  // Agréger par jour (zéro empilement dans les cases !)
+  const byDay = new Map();
+  let totalConfirmed = 0;
+  let totalOps = 0;
+  exps.forEach((e) => {
+    const day = Number(String(e.date).slice(8, 10));
+    if (!day) return;
+    if (!byDay.has(day)) byDay.set(day, { confirmedAmt: 0, simAmt: 0, count: 0, confirmedCount: 0 });
+    const entry = byDay.get(day);
+    entry.count += 1;
+    if (e.confirmed) {
+      entry.confirmedAmt += e.amount;
+      entry.confirmedCount += 1;
+      totalConfirmed += e.amount;
+    } else {
+      entry.simAmt += e.amount;
+    }
+    totalOps += 1;
+  });
+
+  let peakDay = null;
+  let peakAmt = 0;
+  let spendingDays = 0;
+  byDay.forEach((v, d) => {
+    if (v.confirmedAmt > 0) spendingDays += 1;
+    if (v.confirmedAmt > peakAmt) { peakAmt = v.confirmedAmt; peakDay = d; }
+  });
+
+  const daysInMonth = new Date(y, m + 1, 0).getDate();
+  $('calSumTotal').textContent = totalConfirmed > 0 ? `-${eur(totalConfirmed)}` : '0,00 €';
+  $('calSumCount').textContent = `${totalOps} op${totalOps > 1 ? 's' : ''}`;
+  $('calSumDays').textContent = `${spendingDays} / ${daysInMonth} j`;
+  $('calSumPeak').textContent = peakDay
+    ? `${String(peakDay).padStart(2, '0')}/${String(m + 1).padStart(2, '0')} (${eur(peakAmt)})`
+    : '—';
+
+  const subDays = getSubDaysInMonth(state.data?.subscriptions, y, m);
+  const firstDow = (new Date(y, m, 1).getDay() + 6) % 7; // 0 = Lundi .. 6 = Dimanche
+  const todayStr = todayIso();
+
+  let html = '';
+  for (let i = 0; i < firstDow; i++) {
+    html += '<div class="cal-cell empty"></div>';
+  }
+  for (let d = 1; d <= daysInMonth; d++) {
+    const iso = `${monthPrefix}-${String(d).padStart(2, '0')}`;
+    const info = byDay.get(d);
+    const subList = subDays.get(d);
+    const amt = info ? info.confirmedAmt : 0;
+    const heat = amt >= 25 ? 'heat-3' : amt >= 10 ? 'heat-2' : amt > 0 ? 'heat-1' : '';
+    const isToday = iso === todayStr;
+    const isSel = iso === state.selectedDay;
+    const titleParts = [];
+    if (info) titleParts.push(`${info.count} dépense(s) : ${eur(amt || info.simAmt)}`);
+    if (subList) titleParts.push(`Abo : ${subList.join(', ')}`);
+
+    html += `
+      <button type="button" class="cal-cell ${heat} ${isToday ? 'today' : ''} ${isSel ? 'selected' : ''}"
+        data-cal-day="${iso}" title="${esc(titleParts.join(' • ') || iso)}">
+        <div class="cal-top">
+          <span class="cal-day-num">${d}</span>
+          <span class="cal-badges">
+            ${subList ? '<span class="cal-sub-dot" title="Prélèvement abonnement">🔄</span>' : ''}
+            ${info && info.count > 1 ? `<span class="cal-count">×${info.count}</span>` : ''}
+          </span>
+        </div>
+        <div>
+          ${amt > 0
+            ? `<div class="cal-amt">-${amt >= 100 ? Math.round(amt) : amt.toFixed(amt % 1 === 0 ? 0 : 2)}€</div>`
+            : (info && info.simAmt > 0 ? `<div class="cal-sim-only">🧪 ${info.simAmt.toFixed(0)}€</div>` : '')}
+        </div>
+      </button>`;
+  }
+  $('calGrid').innerHTML = html;
+}
+
 function renderExpenses() {
+  renderExpenseCalendar();
+
   const q = ($('expSearch').value || '').trim().toLowerCase();
   const mode = $('expFilterStatus').value;
+  const monthPrefix = `${state.calYear}-${String(state.calMonth + 1).padStart(2, '0')}`;
+
+  $('scopeMonth').classList.toggle('active-scope', state.expScope === 'month' && !state.selectedDay);
+  $('scopeAll').classList.toggle('active-scope', state.expScope === 'all' && !state.selectedDay);
+
   const list = (state.data?.expenses || []).filter((e) => {
+    if (state.selectedDay && e.date !== state.selectedDay) return false;
+    if (!state.selectedDay && state.expScope === 'month' && !String(e.date || '').startsWith(monthPrefix)) return false;
     if (mode === 'CONFIRMED' && !e.confirmed) return false;
     if (mode === 'SIM' && e.confirmed) return false;
     if (!q) return true;
     return `${e.label} ${e.category} ${e.account} ${e.date}`.toLowerCase().includes(q);
   });
 
-  $('expensesList').innerHTML = list.length
-    ? list.map((e) => `
-      <div class="tx-item">
-        <div class="tx-left">
-          <span class="tx-title">${esc(e.label)}</span>
-          <div class="tx-meta">
-            <span>📅 ${esc(e.date)}</span>
-            <span>🏷️ ${esc(e.category)}</span>
-            <span>💳 ${esc(e.account)}</span>
-            <span>${e.confirmed ? '✅ Confirmé' : '🧪 Simulation'}</span>
-          </div>
+  // Bandeau jour sélectionné
+  const banner = $('selectedDayBanner');
+  if (state.selectedDay) {
+    const dayTotal = list.filter((x) => x.confirmed).reduce((s, x) => s + x.amount, 0);
+    $('selectedDayText').textContent = `📅 ${fmtDayHuman(state.selectedDay)} — ${list.length} opération(s)${dayTotal > 0 ? ' • -' + eur(dayTotal) : ''}`;
+    banner.classList.remove('hidden');
+  } else {
+    banner.classList.add('hidden');
+  }
+
+  $('journalSubLbl').textContent = state.selectedDay
+    ? `Détail du ${fmtDayHuman(state.selectedDay)}`
+    : (state.expScope === 'month'
+        ? `${list.length} opération(s) sur ${$('calMonthLbl').textContent} — regroupées par jour`
+        : `${list.length} opération(s) au total — regroupées par jour`);
+
+  if (!list.length) {
+    $('expensesList').innerHTML = '<div class="empty-mini">Aucune dépense sur cette période / ce filtre.</div>';
+    return;
+  }
+
+  // Regroupement par date + pagination anti-surcharge
+  const sliced = state.selectedDay ? list : list.slice(0, state.expLimit);
+  const groups = new Map();
+  sliced.forEach((e) => {
+    const k = e.date || 'Sans date';
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(e);
+  });
+
+  let html = '';
+  groups.forEach((items, dateIso) => {
+    const dayConfTotal = items.filter((i) => i.confirmed).reduce((s, i) => s + i.amount, 0);
+    const collapsed = !state.selectedDay && state.collapsedDays.has(dateIso);
+    html += `
+      <div class="day-group ${collapsed ? 'collapsed' : ''}" data-day-group="${esc(dateIso)}">
+        <div class="day-group-head" data-toggle-day="${esc(dateIso)}">
+          <span>${collapsed ? '▸' : '▾'} 📅 ${esc(fmtDayHuman(dateIso))} <span class="muted">(${items.length} op${items.length > 1 ? 's' : ''})</span></span>
+          <span class="${dayConfTotal > 0 ? 'tx-amount neg' : 'muted'}" style="font-size:13px;">${dayConfTotal > 0 ? '-' + eur(dayConfTotal) : 'Simulation'}</span>
         </div>
-        <div class="tx-right">
-          <span class="tx-amount ${e.confirmed ? 'neg' : 'sim'}">-${eur(e.amount)}</span>
-          <button class="btn-secondary btn-sm" data-toggle-exp="${esc(e.id)}" data-confirmed="${e.confirmed ? '1' : '0'}" title="Basculer Confirmé / Simulation">
-            ${e.confirmed ? '🧪' : '✅'}
-          </button>
-          <button class="btn-danger btn-sm" data-del-exp="${esc(e.id)}" title="Supprimer">🗑️</button>
+        <div class="day-group-body">
+          ${items.map((e) => `
+            <div class="tx-item">
+              <div class="tx-left">
+                <span class="tx-title">${esc(e.label)}</span>
+                <div class="tx-meta">
+                  <span>🏷️ ${esc(e.category)}</span>
+                  <span>💳 ${esc(e.account)}</span>
+                  <span>${e.confirmed ? '✅ Confirmé' : '🧪 Simulation'}</span>
+                </div>
+              </div>
+              <div class="tx-right">
+                <span class="tx-amount ${e.confirmed ? 'neg' : 'sim'}">-${eur(e.amount)}</span>
+                <button class="btn-secondary btn-sm" data-toggle-exp="${esc(e.id)}" data-confirmed="${e.confirmed ? '1' : '0'}" title="Basculer Confirmé / Simulation">
+                  ${e.confirmed ? '🧪' : '✅'}
+                </button>
+                <button class="btn-danger btn-sm" data-del-exp="${esc(e.id)}" title="Supprimer">🗑️</button>
+              </div>
+            </div>`).join('')}
         </div>
-      </div>`).join('')
-    : '<div class="empty-mini">Aucune dépense sur ce filtre.</div>';
+      </div>`;
+  });
+
+  if (!state.selectedDay && list.length > state.expLimit) {
+    html += `<div class="load-more-wrap"><button class="btn-secondary btn-sm" id="btnLoadMoreExp">Afficher plus (${sliced.length} / ${list.length})</button></div>`;
+  }
+  $('expensesList').innerHTML = html;
 }
 
 function renderIncomes() {
@@ -538,16 +729,58 @@ $('navTabs').addEventListener('click', (e) => {
   if (b) switchView(b.dataset.view);
 });
 
-const openExpModal = () => {
-  $('expDate').value = todayIso();
+const openExpModal = (presetDate) => {
+  $('expDate').value = typeof presetDate === 'string' && presetDate ? presetDate : todayIso();
   $('expAmount').value = '';
   $('expLabel').value = '';
   $('expConfirmed').checked = true;
   openModal('expenseModal');
 };
-$('btnQuickExpense').addEventListener('click', openExpModal);
-$('qaExpense').addEventListener('click', openExpModal);
-$('btnAddExpense2').addEventListener('click', openExpModal);
+$('btnQuickExpense').addEventListener('click', () => openExpModal());
+$('qaExpense').addEventListener('click', () => openExpModal());
+$('btnAddExpense2').addEventListener('click', () => openExpModal(state.selectedDay));
+$('btnAddForDay').addEventListener('click', () => openExpModal(state.selectedDay));
+$('btnClearDay').addEventListener('click', () => { state.selectedDay = null; renderExpenses(); });
+
+$('calPrev').addEventListener('click', () => {
+  state.calMonth -= 1;
+  if (state.calMonth < 0) { state.calMonth = 11; state.calYear -= 1; }
+  state.selectedDay = null;
+  renderExpenses();
+});
+$('calNext').addEventListener('click', () => {
+  state.calMonth += 1;
+  if (state.calMonth > 11) { state.calMonth = 0; state.calYear += 1; }
+  state.selectedDay = null;
+  renderExpenses();
+});
+$('calToday').addEventListener('click', () => {
+  const n = new Date();
+  state.calYear = n.getFullYear();
+  state.calMonth = n.getMonth();
+  state.selectedDay = null;
+  state.expScope = 'month';
+  renderExpenses();
+});
+$('calGrid').addEventListener('click', (e) => {
+  const cell = e.target.closest('[data-cal-day]');
+  if (!cell) return;
+  const iso = cell.dataset.calDay;
+  state.selectedDay = state.selectedDay === iso ? null : iso;
+  renderExpenses();
+});
+$('scopeMonth').addEventListener('click', () => {
+  state.expScope = 'month';
+  state.selectedDay = null;
+  state.expLimit = 30;
+  renderExpenses();
+});
+$('scopeAll').addEventListener('click', () => {
+  state.expScope = 'all';
+  state.selectedDay = null;
+  state.expLimit = 30;
+  renderExpenses();
+});
 
 const openIncModal = () => {
   $('incDate').value = todayIso();
@@ -710,6 +943,20 @@ $('subsList').addEventListener('click', async (e) => {
 });
 
 $('expensesList').addEventListener('click', async (e) => {
+  const loadMore = e.target.closest('#btnLoadMoreExp');
+  if (loadMore) {
+    state.expLimit += 30;
+    renderExpenses();
+    return;
+  }
+  const dayToggle = e.target.closest('[data-toggle-day]');
+  if (dayToggle) {
+    const k = dayToggle.dataset.toggleDay;
+    if (state.collapsedDays.has(k)) state.collapsedDays.delete(k);
+    else state.collapsedDays.add(k);
+    renderExpenses();
+    return;
+  }
   const tBtn = e.target.closest('[data-toggle-exp]');
   if (tBtn) {
     tBtn.disabled = true;
