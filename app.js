@@ -168,7 +168,6 @@ function renderAll() {
   renderGrandDonut();
   renderCockpitBottom();
   renderExpensesSection();
-  renderIncomes();
   renderPatrimoine();
   renderTransfers();
 }
@@ -644,16 +643,26 @@ function renderCalendarAndAnalysis() {
   $('calMonthLbl').textContent = monthLbl;
 
   const exps = (state.data?.expenses || []).filter((e) => e.confirmed && String(e.date || '').startsWith(monthPrefix));
+  const incs = (state.data?.incomes || []).filter((i) => String(i.date || '').startsWith(monthPrefix));
   const subOccs = buildSubOccurrencesForMonth(state.data?.subscriptions, y, m);
 
   const byDay = new Map();
   const ensureDay = (d) => {
-    if (!byDay.has(d)) byDay.set(d, { purchaseAmt: 0, purchases: [], paidSubAmt: 0, dueSubAmt: 0, subs: [] });
+    if (!byDay.has(d)) byDay.set(d, { purchaseAmt: 0, purchases: [], paidSubAmt: 0, dueSubAmt: 0, subs: [], incAmt: 0, pendingIncAmt: 0, incomes: [] });
     return byDay.get(d);
   };
 
+  let totalIncomes = 0;
   let totalPurchases = 0;
   let totalPaidSubs = 0;
+  incs.forEach((inc) => {
+    const day = Number(String(inc.date).slice(8, 10));
+    if (!day) return;
+    const entry = ensureDay(day);
+    entry.incomes.push(inc);
+    if (inc.received) { entry.incAmt += inc.amount; totalIncomes += inc.amount; }
+    else { entry.pendingIncAmt += inc.amount; }
+  });
   exps.forEach((e) => {
     const day = Number(String(e.date).slice(8, 10));
     if (!day) return;
@@ -670,9 +679,13 @@ function renderCalendarAndAnalysis() {
   });
 
   const totalOutflow = totalPurchases + totalPaidSubs;
-  $('calSumTotal').textContent = totalOutflow > 0 ? `-${eur(totalOutflow)}` : '0,00 €';
+  const netMonth = Math.round((totalIncomes - totalOutflow) * 100) / 100;
+  $('calSumIncomes').textContent = totalIncomes > 0 ? `+${eur(totalIncomes)}` : '0,00 €';
   $('calSumPurchases').textContent = totalPurchases > 0 ? `-${eur(totalPurchases)}` : '0,00 €';
   $('calSumSubs').textContent = totalPaidSubs > 0 ? `-${eur(totalPaidSubs)}` : '0,00 €';
+  const netEl = $('calSumNet');
+  netEl.textContent = `${netMonth > 0 ? '+' : ''}${eur(netMonth)}`;
+  netEl.style.color = netMonth > 0 ? '#34d399' : (netMonth < 0 ? '#f87171' : 'var(--text)');
 
   const daysInMonth = new Date(y, m + 1, 0).getDate();
   const firstDow = (new Date(y, m, 1).getDay() + 6) % 7;
@@ -683,21 +696,26 @@ function renderCalendarAndAnalysis() {
   for (let d = 1; d <= daysInMonth; d++) {
     const iso = `${monthPrefix}-${String(d).padStart(2, '0')}`;
     const info = byDay.get(d);
+    const incAmt = info ? info.incAmt : 0;
+    const pendIncAmt = info ? info.pendingIncAmt : 0;
     const purchAmt = info ? info.purchaseAmt : 0;
     const paidSubAmt = info ? info.paidSubAmt : 0;
     const dueSubAmt = info ? info.dueSubAmt : 0;
-    const totalCount = info ? (info.purchases.length + info.subs.filter((s) => s.paid).length) : 0;
+    const totalCount = info ? (info.purchases.length + info.incomes.length + info.subs.filter((s) => s.paid).length) : 0;
     const heat = purchAmt >= 25 ? 'heat-3' : purchAmt >= 10 ? 'heat-2' : purchAmt > 0 ? 'heat-1' : '';
     const subCls = paidSubAmt > 0 ? 'has-sub-paid' : (dueSubAmt > 0 ? 'has-sub-due' : '');
+    const incCls = incAmt > 0 ? 'has-inc-paid' : '';
 
     html += `
-      <button type="button" class="cal-cell ${heat} ${subCls} ${iso === todayStr ? 'today' : ''} ${iso === state.selectedDay ? 'selected' : ''}"
+      <button type="button" class="cal-cell ${heat} ${subCls} ${incCls} ${iso === todayStr ? 'today' : ''} ${iso === state.selectedDay ? 'selected' : ''}"
         data-cal-day="${iso}">
         <div class="cal-top">
           <span class="cal-day-num">${d}</span>
           <span class="cal-badges">${totalCount > 1 ? `<span class="cal-count">×${totalCount}</span>` : ''}</span>
         </div>
         <div>
+          ${incAmt > 0 ? `<div class="cal-inc-pill">+${fmtCompactEur(incAmt)}</div>` : ''}
+          ${incAmt === 0 && pendIncAmt > 0 ? `<div class="cal-inc-pill pending">⏳ +${fmtCompactEur(pendIncAmt)}</div>` : ''}
           ${paidSubAmt > 0 ? `<div class="cal-sub-pill">🔄 -${fmtCompactEur(paidSubAmt)}</div>` : ''}
           ${paidSubAmt === 0 && dueSubAmt > 0 ? `<div class="cal-sub-pill due">⏳ ${fmtCompactEur(dueSubAmt)}</div>` : ''}
           ${purchAmt > 0 ? `<div class="cal-amt">-${fmtCompactEur(purchAmt)}</div>` : ''}
@@ -715,53 +733,93 @@ function renderCalendarAndAnalysis() {
   if (state.selectedDay && state.selectedDay.startsWith(monthPrefix)) {
     const dayNum = Number(state.selectedDay.slice(8, 10));
     const info = byDay.get(dayNum);
-    const dayItems = [
-      ...(info ? info.subs : []),
-      ...(info ? info.purchases : [])
-    ];
-    const daySum = (info ? info.purchaseAmt + info.paidSubAmt : 0);
-    sideTitle.textContent = `📅 ${fmtDayHuman(state.selectedDay)}`;
-    sideSub.textContent = daySum > 0 ? `Total décaissé ce jour : -${eur(daySum)}` : 'Aucune dépense enregistrée ce jour';
-    sideActs.innerHTML = `
-      <button type="button" class="btn-emerald btn-sm" id="btnSideAddDay">+ Ajouter</button>
-      <button type="button" class="btn-secondary btn-sm" id="btnSideReset">✕ Mois</button>`;
+    const dayIncs = info ? info.incomes : [];
+    const daySubs = info ? info.subs : [];
+    const dayPurch = info ? info.purchases : [];
+    const dayIn = info ? info.incAmt : 0;
+    const dayOut = info ? (info.purchaseAmt + info.paidSubAmt) : 0;
 
-    sideBody.innerHTML = dayItems.length
-      ? `<div class="mini-list">${dayItems.map((item) => item.isSub ? `
-          <div class="mini-row is-sub">
-            <div class="mini-row-left">
-              <b>🔄 ${esc(item.label)}</b>
-              <span class="muted">${item.paid ? 'Abonnement prélevé • Auto' : '⏳ Prélèvement à venir'} • ${esc(fmtAccLabel(item.account))}</span>
-            </div>
-            <div class="mini-row-right">
-              <b class="tx-amount sub-amt">-${eur(item.amount)}</b>
-            </div>
-          </div>` : `
-          <div class="mini-row">
-            <div class="mini-row-left">
-              <b>${catInfo(item.category).icon} ${esc(item.label)}</b>
-              <span class="muted">${esc(item.category)} • ${esc(fmtAccLabel(item.account))}</span>
-            </div>
-            <div class="mini-row-right">
-              <b class="tx-amount neg">-${eur(item.amount)}</b>
-              <button type="button" class="btn-secondary btn-sm" data-edit-exp="${esc(item.id)}">✏️</button>
-              <button type="button" class="btn-danger btn-sm" data-del-exp="${esc(item.id)}">🗑️</button>
-            </div>
-          </div>`).join('')}</div>`
-      : '<div class="empty-mini">Rien ce jour-là — clique sur « + Ajouter » pour noter une dépense à cette date.</div>';
+    sideTitle.textContent = `📅 ${fmtDayHuman(state.selectedDay)}`;
+    const parts = [];
+    if (dayIn > 0) parts.push(`Entrées : +${eur(dayIn)}`);
+    if (dayOut > 0) parts.push(`Sorties : -${eur(dayOut)}`);
+    sideSub.textContent = parts.length ? parts.join(' • ') : 'Aucune opération enregistrée ce jour';
+    sideActs.innerHTML = `
+      <button type="button" class="btn-emerald btn-sm" id="btnSideAddInc">+ Revenu</button>
+      <button type="button" class="btn-primary btn-sm" id="btnSideAddDay">+ Dépense</button>
+      <button type="button" class="btn-secondary btn-sm" id="btnSideReset">✕</button>`;
+
+    const rowsHtml = [
+      ...dayIncs.map((inc) => `
+        <div class="mini-row is-inc">
+          <div class="mini-row-left">
+            <b>💰 ${esc(inc.label)}</b>
+            <span class="muted">${inc.received ? '🟢 Encaissé' : '⏳ ' + esc(inc.status)} • ${esc(fmtAccLabel(inc.account))}</span>
+          </div>
+          <div class="mini-row-right">
+            <b class="tx-amount ${inc.received ? 'pos' : 'sim'}">+${eur(inc.amount)}</b>
+            ${inc.received ? '' : `<button type="button" class="btn-emerald btn-sm" data-inc-id="${esc(inc.id)}" data-next="Encaissé" title="Encaisser">🟢</button>`}
+            <button type="button" class="btn-secondary btn-sm" data-edit-inc="${esc(inc.id)}">✏️</button>
+            <button type="button" class="btn-danger btn-sm" data-del-inc="${esc(inc.id)}">🗑️</button>
+          </div>
+        </div>`),
+      ...daySubs.map((item) => `
+        <div class="mini-row is-sub">
+          <div class="mini-row-left">
+            <b>🔄 ${esc(item.label)}</b>
+            <span class="muted">${item.paid ? 'Abonnement prélevé • Auto' : '⏳ Prélèvement à venir'} • ${esc(fmtAccLabel(item.account))}</span>
+          </div>
+          <div class="mini-row-right">
+            <b class="tx-amount sub-amt">-${eur(item.amount)}</b>
+          </div>
+        </div>`),
+      ...dayPurch.map((item) => `
+        <div class="mini-row">
+          <div class="mini-row-left">
+            <b>${catInfo(item.category).icon} ${esc(item.label)}</b>
+            <span class="muted">${esc(item.category)} • ${esc(fmtAccLabel(item.account))}</span>
+          </div>
+          <div class="mini-row-right">
+            <b class="tx-amount neg">-${eur(item.amount)}</b>
+            <button type="button" class="btn-secondary btn-sm" data-edit-exp="${esc(item.id)}">✏️</button>
+            <button type="button" class="btn-danger btn-sm" data-del-exp="${esc(item.id)}">🗑️</button>
+          </div>
+        </div>`)
+    ].join('');
+
+    sideBody.innerHTML = rowsHtml
+      ? `<div class="mini-list">${rowsHtml}</div>`
+      : '<div class="empty-mini">Rien ce jour-là — utilise « + Revenu » ou « + Dépense » pour noter une opération à cette date.</div>';
   } else {
     sideTitle.textContent = `📊 Analyse — ${monthLbl}`;
     sideSub.textContent = 'Clique sur une date à gauche pour inspecter ou ajouter sur un jour précis';
     sideActs.innerHTML = '';
 
-    // Répartition par catégorie du mois (Achats + Abos prélevés)
+    // Pipeline revenus en attente (tous mois confondus, pour ne jamais oublier d'encaisser!)
+    const pendingIncs = (state.data?.incomes || []).filter((i) => !i.received);
+    const pendingHtml = pendingIncs.length
+      ? `<div class="mini-section-title">⏳ Revenus en attente d'encaissement</div>
+         <div class="mini-list" style="margin-bottom:14px;">${pendingIncs.map((inc) => `
+          <div class="mini-row is-inc">
+            <div class="mini-row-left">
+              <b>💰 ${esc(inc.label)}</b>
+              <span class="muted">${esc(inc.date)} • ${esc(fmtAccLabel(inc.account))} • ${esc(inc.status)}</span>
+            </div>
+            <div class="mini-row-right">
+              <b class="tx-amount sim">+${eur(inc.amount)}</b>
+              <button type="button" class="btn-emerald btn-sm" data-inc-id="${esc(inc.id)}" data-next="Encaissé">🟢 Encaisser</button>
+            </div>
+          </div>`).join('')}</div>`
+      : '';
+
     const cats = new Map();
     exps.forEach((e) => cats.set(e.category || 'Autre', (cats.get(e.category || 'Autre') || 0) + e.amount));
     if (totalPaidSubs > 0) cats.set('__SUBS__', totalPaidSubs);
     const sortedCats = Array.from(cats.entries()).sort((a, b) => b[1] - a[1]);
 
     const catHtml = sortedCats.length
-      ? `<div class="cat-bar-list">${sortedCats.map(([key, val]) => {
+      ? `<div class="mini-section-title">Répartition des sorties du mois</div>
+         <div class="cat-bar-list">${sortedCats.map(([key, val]) => {
           const isSub = key === '__SUBS__';
           const meta = isSub ? { icon: '🔄', color: '#8b5cf6' } : catInfo(key);
           const pct = totalOutflow > 0 ? Math.round((val / totalOutflow) * 100) : 0;
@@ -774,7 +832,7 @@ function renderCalendarAndAnalysis() {
               <div class="cat-bar-track"><div class="cat-bar-fill" style="width:${pct}%;background:${meta.color}"></div></div>
             </div>`;
         }).join('')}</div>`
-      : '<div class="empty-mini">Aucune dépense confirmée ce mois-ci.</div>';
+      : '<div class="empty-mini">Aucune sortie enregistrée ce mois-ci.</div>';
 
     const top3 = [...exps].sort((a, b) => b.amount - a.amount).slice(0, 3);
     const topHtml = top3.length
@@ -789,11 +847,11 @@ function renderCalendarAndAnalysis() {
           </div>`).join('')}</div>`
       : '';
 
-    sideBody.innerHTML = catHtml + topHtml;
+    sideBody.innerHTML = pendingHtml + catHtml + topHtml;
   }
 }
 
-// SOUS-VUE 2B : JOURNAL COMPLET (TABLEAU EXPLORATEUR)
+// SOUS-VUE 2B : JOURNAL COMPLET UNIFIÉ (REVENUS + DÉPENSES + ABOS)
 function renderJournal() {
   document.querySelectorAll('[data-j-period]').forEach((b) => {
     b.classList.toggle('active', b.dataset.jPeriod === state.journalPeriod);
@@ -810,7 +868,13 @@ function renderJournal() {
     ? buildSubOccurrencesForMonth(state.data?.subscriptions, now.getFullYear(), now.getMonth()).filter((s) => s.paid)
     : buildPaidSubsRange(state.data?.subscriptions, -5, 0);
 
+  const incomeRows = (state.data?.incomes || []).map((inc) => ({
+    ...inc,
+    isIncome: true
+  }));
+
   const combined = [
+    ...incomeRows,
     ...(state.data?.expenses || []).filter((e) => e.confirmed),
     ...paidSubs
   ].sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -819,18 +883,41 @@ function renderJournal() {
     if (state.journalPeriod === 'month' && !String(e.date || '').startsWith(curMonth)) return false;
     if (state.journalPeriod === 'year' && !String(e.date || '').startsWith(curYear)) return false;
     if (accFilter !== 'ALL' && e.account !== accFilter) return false;
+    if (catFilter === '__INCOMES__' && !e.isIncome) return false;
+    if (catFilter === '__EXPENSES__' && (e.isIncome || e.isSub)) return false;
     if (catFilter === '__SUBS__' && !e.isSub) return false;
-    if (catFilter !== 'ALL' && catFilter !== '__SUBS__' && (e.isSub || e.category !== catFilter)) return false;
+    if (catFilter !== 'ALL' && !catFilter.startsWith('__') && (e.isIncome || e.isSub || e.category !== catFilter)) return false;
     if (!q) return true;
-    return `${e.label} ${e.category} ${fmtAccLabel(e.account)} ${e.date}`.toLowerCase().includes(q);
+    return `${e.label} ${e.category} ${e.source || ''} ${fmtAccLabel(e.account)} ${e.date}`.toLowerCase().includes(q);
   });
 
-  const total = list.reduce((s, x) => s + x.amount, 0);
-  $('journalSubLbl').textContent = `${list.length} opération(s) • Total : -${eur(total)}`;
+  const sumIn = list.filter((x) => x.isIncome && x.received).reduce((s, x) => s + x.amount, 0);
+  const sumOut = list.filter((x) => !x.isIncome).reduce((s, x) => s + x.amount, 0);
+  const net = Math.round((sumIn - sumOut) * 100) / 100;
+  $('journalSubLbl').textContent = `${list.length} opération(s) • Entrées : +${eur(sumIn)} • Sorties : -${eur(sumOut)} • Net : ${net > 0 ? '+' : ''}${eur(net)}`;
 
   const sliced = list.slice(0, state.journalLimit);
   $('journalTableBody').innerHTML = sliced.length
     ? sliced.map((e) => {
+        if (e.isIncome) {
+          return `
+            <tr class="row-inc">
+              <td style="white-space:nowrap;color:var(--muted);font-weight:600;">${esc(e.date)}</td>
+              <td><b>💰 ${esc(e.label)}</b>${e.source ? `<div class="muted" style="font-size:11.5px;">${esc(e.source)}</div>` : ''}</td>
+              <td><span class="cat-pill" style="border-color:#10b98166;color:#34d399;">${e.received ? '🟢 Revenu encaissé' : '⏳ ' + esc(e.status)}</span></td>
+              <td class="muted">${esc(fmtAccLabel(e.account))}</td>
+              <td style="text-align:right;"><b class="tx-amount ${e.received ? 'pos' : 'sim'}">+${eur(e.amount)}</b></td>
+              <td style="text-align:right;">
+                <div class="table-actions">
+                  ${e.received
+                    ? `<button type="button" class="btn-secondary btn-sm" data-inc-id="${esc(e.id)}" data-next="En attente" title="Repasser en attente">⏳</button>`
+                    : `<button type="button" class="btn-emerald btn-sm" data-inc-id="${esc(e.id)}" data-next="Encaissé" title="Encaisser sur compte">🟢</button>`}
+                  <button type="button" class="btn-secondary btn-sm" data-edit-inc="${esc(e.id)}" title="Modifier">✏️</button>
+                  <button type="button" class="btn-danger btn-sm" data-del-inc="${esc(e.id)}" title="Supprimer">🗑️</button>
+                </div>
+              </td>
+            </tr>`;
+        }
         const meta = e.isSub ? { icon: '🔄', color: '#8b5cf6' } : catInfo(e.category);
         return `
           <tr class="${e.isSub ? 'row-sub' : ''}">
@@ -919,33 +1006,7 @@ function renderSubscriptionsTab() {
     : '<div class="empty-mini">Aucun abonnement.</div>';
 }
 
-// ===== REVENUS, PATRIMOINE & VIREMENTS =====
-function renderIncomes() {
-  const list = state.data?.incomes || [];
-  $('incomesList').innerHTML = list.length
-    ? list.map((inc) => `
-      <div class="tx-item">
-        <div class="tx-left">
-          <span class="tx-title">${esc(inc.label)}</span>
-          <div class="tx-meta">
-            <span>📅 ${esc(inc.date)}</span>
-            <span>🏷️ ${esc(inc.category)}</span>
-            <span>💳 ${esc(fmtAccLabel(inc.account))}</span>
-            <span>${inc.received ? '🟢 Encaissé' : '⏳ ' + esc(inc.status)}</span>
-          </div>
-        </div>
-        <div class="tx-right">
-          <span class="tx-amount ${inc.received ? 'pos' : 'sim'}">+${eur(inc.amount)}</span>
-          <button class="btn-secondary btn-sm" data-edit-inc="${esc(inc.id)}" title="Modifier">✏️</button>
-          ${inc.received
-            ? `<button class="btn-secondary btn-sm" data-inc-id="${esc(inc.id)}" data-next="En attente" title="Repasser en attente">⏳</button>`
-            : `<button class="btn-emerald btn-sm" data-inc-id="${esc(inc.id)}" data-next="Encaissé">🟢 Encaisser</button>`}
-          <button class="btn-danger btn-sm" data-del-inc="${esc(inc.id)}" title="Supprimer">🗑️</button>
-        </div>
-      </div>`).join('')
-    : '<div class="empty-mini">Aucun revenu enregistré pour le moment.</div>';
-}
-
+// ===== PATRIMOINE & VIREMENTS =====
 function renderPatrimoine() {
   const pat = state.data?.patrimoine;
   if (!pat) return;
@@ -1123,8 +1184,9 @@ function openExpModal(presetDateOrItem) {
   openModal('expenseModal');
 }
 
-function openIncModal(item = null) {
-  if (item) {
+function openIncModal(presetDateOrItem = null) {
+  if (presetDateOrItem && typeof presetDateOrItem === 'object') {
+    const item = presetDateOrItem;
     $('incModalTitle').textContent = '✏️ Modifier le revenu';
     $('incEditId').value = item.id;
     $('incSection').value = item.section || 'annexe';
@@ -1137,7 +1199,7 @@ function openIncModal(item = null) {
   } else {
     $('incModalTitle').textContent = '💰 Nouveau revenu / aide';
     $('incEditId').value = '';
-    $('incDate').value = todayIso();
+    $('incDate').value = typeof presetDateOrItem === 'string' && presetDateOrItem ? presetDateOrItem : todayIso();
     $('incAmount').value = '';
     $('incLabel').value = '';
     $('incSource').value = '';
@@ -1266,8 +1328,48 @@ $('calGrid').addEventListener('click', (e) => {
   renderCalendarAndAnalysis();
 });
 
+async function handleUnifiedOpsClick(e) {
+  const edExp = e.target.closest('[data-edit-exp]');
+  if (edExp) {
+    const item = (state.data?.expenses || []).find((x) => x.id === edExp.dataset.editExp);
+    if (item) openExpModal(item);
+    return true;
+  }
+  const delExp = e.target.closest('[data-del-exp]');
+  if (delExp) { await deleteExpenseById(delExp.dataset.delExp); return true; }
+
+  const edInc = e.target.closest('[data-edit-inc]');
+  if (edInc) {
+    const item = (state.data?.incomes || []).find((x) => x.id === edInc.dataset.editInc);
+    if (item) openIncModal(item);
+    return true;
+  }
+  const incBtn = e.target.closest('[data-inc-id]');
+  if (incBtn) {
+    incBtn.disabled = true;
+    try {
+      await apiPost({ action: 'update_income_status', id: incBtn.dataset.incId, status: incBtn.dataset.next });
+      showToast('✅ Statut du revenu mis à jour', 'ok');
+      await loadAll(true);
+    } catch (err) { showToast('❌ ' + err.message, 'err'); incBtn.disabled = false; }
+    return true;
+  }
+  const delInc = e.target.closest('[data-del-inc]');
+  if (delInc && confirm('Supprimer ce revenu ?')) {
+    delInc.disabled = true;
+    try {
+      await apiPost({ action: 'delete_income', id: delInc.dataset.delInc });
+      showToast('🗑️ Revenu supprimé', 'ok');
+      await loadAll(true);
+    } catch (err) { showToast('❌ ' + err.message, 'err'); delInc.disabled = false; }
+    return true;
+  }
+  return false;
+}
+
 $('calSidePanel').addEventListener('click', async (e) => {
   if (e.target.closest('#btnSideAddDay')) { openExpModal(state.selectedDay); return; }
+  if (e.target.closest('#btnSideAddInc')) { openIncModal(state.selectedDay); return; }
   if (e.target.closest('#btnSideReset')) { state.selectedDay = null; renderCalendarAndAnalysis(); return; }
   const jumpCat = e.target.closest('[data-jump-cat]');
   if (jumpCat) {
@@ -1278,14 +1380,7 @@ $('calSidePanel').addEventListener('click', async (e) => {
     renderJournal();
     return;
   }
-  const ed = e.target.closest('[data-edit-exp]');
-  if (ed) {
-    const item = (state.data?.expenses || []).find((x) => x.id === ed.dataset.editExp);
-    if (item) openExpModal(item);
-    return;
-  }
-  const del = e.target.closest('[data-del-exp]');
-  if (del) await deleteExpenseById(del.dataset.delExp);
+  await handleUnifiedOpsClick(e);
 });
 
 // Journal complet
@@ -1303,14 +1398,7 @@ $('expSearch').addEventListener('input', (e) => {
 $('expFilterCategory').addEventListener('change', renderJournal);
 $('expFilterAccount').addEventListener('change', renderJournal);
 $('journalTableBody').addEventListener('click', async (e) => {
-  const ed = e.target.closest('[data-edit-exp]');
-  if (ed) {
-    const item = (state.data?.expenses || []).find((x) => x.id === ed.dataset.editExp);
-    if (item) openExpModal(item);
-    return;
-  }
-  const del = e.target.closest('[data-del-exp]');
-  if (del) await deleteExpenseById(del.dataset.delExp);
+  await handleUnifiedOpsClick(e);
 });
 $('journalLoadMore').addEventListener('click', (e) => {
   if (e.target.closest('#btnLoadMoreJournal')) { state.journalLimit += 40; renderJournal(); }
@@ -1449,34 +1537,6 @@ $('subsList').addEventListener('click', async (e) => {
     try {
       await apiPost({ action: 'delete_sub', id: del.dataset.delSub });
       showToast('🗑️ Abonnement supprimé', 'ok');
-      await loadAll(true);
-    } catch (err) { showToast('❌ ' + err.message, 'err'); del.disabled = false; }
-  }
-});
-
-$('incomesList').addEventListener('click', async (e) => {
-  const ed = e.target.closest('[data-edit-inc]');
-  if (ed) {
-    const item = (state.data?.incomes || []).find((x) => x.id === ed.dataset.editInc);
-    if (item) openIncModal(item);
-    return;
-  }
-  const b = e.target.closest('[data-inc-id]');
-  if (b) {
-    b.disabled = true;
-    try {
-      await apiPost({ action: 'update_income_status', id: b.dataset.incId, status: b.dataset.next });
-      showToast('✅ Statut du revenu mis à jour', 'ok');
-      await loadAll(true);
-    } catch (err) { showToast('❌ ' + err.message, 'err'); b.disabled = false; }
-    return;
-  }
-  const del = e.target.closest('[data-del-inc]');
-  if (del && confirm('Supprimer ce revenu ?')) {
-    del.disabled = true;
-    try {
-      await apiPost({ action: 'delete_income', id: del.dataset.delInc });
-      showToast('🗑️ Revenu supprimé', 'ok');
       await loadAll(true);
     } catch (err) { showToast('❌ ' + err.message, 'err'); del.disabled = false; }
   }

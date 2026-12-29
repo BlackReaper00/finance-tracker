@@ -31,8 +31,7 @@
         <div class="nav-label">Navigation</div>
         <nav class="side-nav" id="navTabs">
           <button class="nav-tab active" data-view="cockpit"><span class="nav-ico">🏠</span><span>Cockpit</span></button>
-          <button class="nav-tab" data-view="expenses"><span class="nav-ico">💸</span><span>Dépenses & Abos</span></button>
-          <button class="nav-tab" data-view="incomes"><span class="nav-ico">💰</span><span>Revenus & Aides</span></button>
+          <button class="nav-tab" data-view="expenses"><span class="nav-ico">💳</span><span>Flux & Opérations</span></button>
           <button class="nav-tab" data-view="patrimoine"><span class="nav-ico">📈</span><span>Livret A & PEA</span></button>
           <button class="nav-tab" data-view="transfers"><span class="nav-ico">🔄</span><span>Virements</span></button>
         </nav>
@@ -183,16 +182,17 @@
         </div>
       </section>
 
-      <!-- ===== VUE 2 : DÉPENSES & ABONNEMENTS (3 SOUS-VUES STUDIO) ===== -->
+      <!-- ===== VUE 2 : FLUX & OPÉRATIONS (REVENUS + DÉPENSES + ABONNEMENTS) ===== -->
       <section id="view-expenses" class="view">
         <div class="page-head">
           <div>
-            <h2 class="page-title">Dépenses & Abonnements</h2>
-            <p class="page-sub">Analyse mensuelle, journal complet et suivi de tes charges fixes</p>
+            <h2 class="page-title">Flux & Opérations</h2>
+            <p class="page-sub">Revenus, dépenses, calendrier mensuel et charges fixes réunis au même endroit</p>
           </div>
           <div class="page-actions">
             <button class="btn-secondary btn-sm" id="btnAddSub">+ Nouvel abo</button>
-            <button class="btn-emerald btn-sm" id="btnAddExpense2">+ Nouvelle dépense</button>
+            <button class="btn-emerald btn-sm" id="btnAddIncome">+ Revenu</button>
+            <button class="btn-primary btn-sm" id="btnAddExpense2">+ Dépense</button>
           </div>
         </div>
 
@@ -215,10 +215,11 @@
                 </div>
               </div>
 
-              <div class="stats-mini-grid" style="grid-template-columns:repeat(3,1fr);margin-top:0;margin-bottom:12px;">
-                <div><span class="muted">Total sorti</span><b id="calSumTotal">—</b></div>
-                <div><span class="muted">Achats variables</span><b id="calSumPurchases" style="color:#60a5fa;">—</b></div>
-                <div><span class="muted">🔄 Charges fixes</span><b id="calSumSubs" style="color:#c4b5fd;">—</b></div>
+              <div class="stats-mini-grid" style="grid-template-columns:repeat(4,1fr);margin-top:0;margin-bottom:12px;">
+                <div><span class="muted">💰 Entrées</span><b id="calSumIncomes" style="color:#34d399;">—</b></div>
+                <div><span class="muted">🛍️ Achats</span><b id="calSumPurchases" style="color:#60a5fa;">—</b></div>
+                <div><span class="muted">🔄 Fixes</span><b id="calSumSubs" style="color:#c4b5fd;">—</b></div>
+                <div><span class="muted">⚖️ Solde net</span><b id="calSumNet">—</b></div>
               </div>
 
               <div class="cal-weekdays">
@@ -227,11 +228,12 @@
               <div id="calGrid" class="cal-grid"></div>
 
               <div class="cal-legend">
+                <span><i class="cal-swatch s-inc"></i> 💰 Revenu</span>
                 <span><i class="cal-swatch s1"></i> &lt; 10 €</span>
                 <span><i class="cal-swatch s2"></i> 10–25 €</span>
                 <span><i class="cal-swatch s3"></i> &gt; 25 €</span>
                 <span><i class="cal-swatch s-sub"></i> 🔄 Abo prélevé</span>
-                <span><i class="cal-swatch s-sub-due"></i> ⏳ Abo à venir</span>
+                <span><i class="cal-swatch s-sub-due"></i> ⏳ À venir</span>
               </div>
             </div>
 
@@ -248,12 +250,12 @@
           </div>
         </div>
 
-        <!-- SOUS-VUE 2B : JOURNAL COMPLET (EXPLORATEUR STYLE MUSCU-TRACKER) -->
+        <!-- SOUS-VUE 2B : JOURNAL COMPLET UNIFIÉ (REVENUS + DÉPENSES + ABOS) -->
         <div id="exp-sub-journal" class="exp-subview">
           <div class="panel">
             <div class="panel-head">
               <div>
-                <h2>🧾 Explorateur des dépenses</h2>
+                <h2>🧾 Relevé complet des opérations</h2>
                 <p class="panel-sub" id="journalSubLbl">—</p>
               </div>
               <div class="seg-switch" id="journalPeriodSwitch">
@@ -264,9 +266,11 @@
             </div>
 
             <div class="filter-row">
-              <input type="search" id="expSearch" name="finance_exp_q" class="input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" readonly onfocus="this.removeAttribute('readonly')" placeholder="Rechercher un libellé, une catégorie...">
+              <input type="search" id="expSearch" name="finance_exp_q" class="input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" readonly onfocus="this.removeAttribute('readonly')" placeholder="Rechercher un libellé, une catégorie, une source...">
               <select id="expFilterCategory" class="input select-sm">
-                <option value="ALL">Toutes catégories</option>
+                <option value="ALL">Toutes opérations</option>
+                <option value="__INCOMES__">💰 Revenus & Aides</option>
+                <option value="__EXPENSES__">💸 Dépenses seules</option>
                 <option value="__SUBS__">🔄 Charges fixes (Abos)</option>
                 <option value="Alimentation & Resto">🍔 Alimentation & Resto</option>
                 <option value="Courses & Quotidien">🛒 Courses & Quotidien</option>
@@ -289,7 +293,7 @@
                   <tr>
                     <th>Date</th>
                     <th>Opération</th>
-                    <th>Catégorie</th>
+                    <th>Catégorie / Type</th>
                     <th>Compte</th>
                     <th style="text-align:right;">Montant</th>
                     <th style="text-align:right;">Actions</th>
@@ -332,21 +336,6 @@
             </div>
             <div id="subsList" class="subs-grid-2"></div>
           </div>
-        </div>
-      </section>
-
-      <!-- ===== VUE 3 : REVENUS & AIDES ===== -->
-      <section id="view-incomes" class="view">
-        <div class="page-head">
-          <div>
-            <h2 class="page-title">Revenus & Aides</h2>
-            <p class="page-sub">Sécurité anti-faux solde : seul le statut « 🟢 Encaissé » augmente ta trésorerie réelle</p>
-          </div>
-          <button class="btn-emerald btn-sm" id="btnAddIncome">+ Nouveau revenu</button>
-        </div>
-
-        <div class="panel">
-          <div id="incomesList" class="tx-list"></div>
         </div>
       </section>
 
@@ -466,11 +455,10 @@
       </section>
     </main>
 
-    <!-- ===== BARRE MOBILE BASSE ===== -->
+    <!-- ===== BARRE MOBILE BASSE (4 ONGLETS) ===== -->
     <nav class="mobile-nav" id="mobileNavTabs">
       <button class="nav-tab active" data-view="cockpit"><span>🏠</span><small>Cockpit</small></button>
-      <button class="nav-tab" data-view="expenses"><span>💸</span><small>Dépenses</small></button>
-      <button class="nav-tab" data-view="incomes"><span>💰</span><small>Revenus</small></button>
+      <button class="nav-tab" data-view="expenses"><span>💳</span><small>Opérations</small></button>
       <button class="nav-tab" data-view="patrimoine"><span>📈</span><small>PEA</small></button>
       <button class="nav-tab" data-view="transfers"><span>🔄</span><small>Virements</small></button>
     </nav>

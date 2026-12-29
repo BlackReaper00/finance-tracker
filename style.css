@@ -283,6 +283,8 @@ html, body {
 .data-table tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
 .data-table tbody tr.row-sub { background: rgba(139, 92, 246, 0.08); }
 .data-table tbody tr.row-sub:hover { background: rgba(139, 92, 246, 0.14); }
+.data-table tbody tr.row-inc { background: rgba(16, 185, 129, 0.07); }
+.data-table tbody tr.row-inc:hover { background: rgba(16, 185, 129, 0.13); }
 .cat-pill {
   display: inline-flex; align-items: center; gap: 5px;
   font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
@@ -491,6 +493,21 @@ html, body {
   background: linear-gradient(155deg, rgba(139, 92, 246, 0.22), rgba(15, 23, 42, 0.92));
 }
 .cal-cell.has-sub-due { border-style: dashed; border-color: rgba(167, 139, 250, 0.55); }
+.cal-cell.has-inc-paid {
+  border-color: rgba(16, 185, 129, 0.65);
+  box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.25);
+}
+.cal-inc-pill {
+  display: inline-block; max-width: 100%;
+  font-size: 11px; font-weight: 800; line-height: 1.2;
+  padding: 2px 6px; border-radius: 6px; margin-top: 2px;
+  background: rgba(16, 185, 129, 0.22); color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.48);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cal-inc-pill.pending {
+  background: rgba(16, 185, 129, 0.09); color: #a7f3d0; border-style: dashed;
+}
 .cal-sub-pill {
   display: inline-block; max-width: 100%;
   font-size: 11px; font-weight: 800; line-height: 1.2;
@@ -519,6 +536,7 @@ html, body {
   margin-top: 10px; font-size: 11.5px; color: var(--muted);
 }
 .cal-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: middle; margin-right: 4px; }
+.cal-swatch.s-inc { background: rgba(16, 185, 129, 0.72); border: 1px solid #6ee7b7; }
 .cal-swatch.s1 { background: rgba(59, 130, 246, 0.45); }
 .cal-swatch.s2 { background: rgba(245, 158, 11, 0.55); }
 .cal-swatch.s3 { background: rgba(239, 68, 68, 0.65); }
@@ -675,7 +693,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   }
   .main-stage { padding: 14px 14px 86px; }
   .mobile-nav {
-    display: grid; grid-template-columns: repeat(5, 1fr);
+    display: grid; grid-template-columns: repeat(4, 1fr);
     position: fixed; bottom: 0; left: 0; right: 0; z-index: 50;
     background: rgba(11, 17, 32, 0.96); backdrop-filter: blur(14px);
     border-top: 1px solid var(--border); padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
