@@ -1,7 +1,7 @@
 const STORAGE = {
   URL: 'fintracker_api_url',
   TOKEN: 'fintracker_api_token',
-  CACHE: 'fintracker_cache_v2'
+  CACHE: 'fintracker_cache_v3'
 };
 
 const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbxAmRvMv_qBlPLRp6fNHw8qEaJmJW7dPIueBL2q44b7wYBLDIMcLcDlZ7jGFAVp0cQljg/exec';
@@ -9,11 +9,12 @@ const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbxAmRvMv_qBlPLR
 const nowInit = new Date();
 const state = {
   view: 'cockpit',
+  donutMode: 'funds', // 'funds' | 'spending'
   data: null,
   calYear: nowInit.getFullYear(),
-  calMonth: nowInit.getMonth(), // 0..11
-  selectedDay: null, // 'YYYY-MM-DD' or null
-  expScope: 'month', // 'month' | 'all'
+  calMonth: nowInit.getMonth(),
+  selectedDay: null,
+  expScope: 'month',
   expLimit: 30,
   collapsedDays: new Set()
 };
@@ -37,12 +38,17 @@ function esc(s) {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+function setSyncStatus(text) {
+  if ($('syncBadge')) $('syncBadge').textContent = text;
+  if ($('syncBadgeMobile')) $('syncBadgeMobile').textContent = text;
+}
+
 async function apiPost(body) {
   const url = getApiUrl();
   const token = getApiToken();
   if (!url || !token) {
     openModal('settingsModal');
-    throw new Error("Configure d'abord l'URL et le code secret (⚙️).");
+    throw new Error("Configure d'abord l'URL et le code secret (🔑).");
   }
   const res = await fetch(url, { method: 'POST', body: JSON.stringify({ ...body, token }) });
   const json = await res.json();
@@ -52,7 +58,7 @@ async function apiPost(body) {
 
 async function loadAll(silent = false) {
   if (!getApiUrl() || !getApiToken()) {
-    $('syncBadge').textContent = 'Non connecté — clique sur ⚙️';
+    setSyncStatus('Non connecté — clique sur 🔑');
     openModal('settingsModal');
     return;
   }
@@ -61,7 +67,7 @@ async function loadAll(silent = false) {
     state.data = data;
     try { localStorage.setItem(STORAGE.CACHE, JSON.stringify(data)); } catch {}
     renderAll();
-    if (!silent) showToast('✅ Finances synchronisées (BDD V2)', 'ok');
+    if (!silent) showToast('✅ Finances synchronisées', 'ok');
   } catch (err) {
     showToast('❌ ' + err.message, 'err');
   }
@@ -72,26 +78,48 @@ function switchView(v) {
   document.querySelectorAll('.nav-tab').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
   document.querySelectorAll('.view').forEach((s) => s.classList.toggle('active', s.id === 'view-' + v));
   if (v === 'patrimoine') renderSimulator();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function renderAll() {
   const d = state.data;
   if (!d) return;
   const k = d.kpis || {};
+  const la = d.patrimoine?.livretA || {};
   const budgetCap = Number(k.budgetMensuel || d.config?.budgetMensuel || 100);
-  $('syncBadge').textContent = `Connecté • Sync ${d.updatedAt || ''}`;
+  setSyncStatus(`● En ligne • ${d.updatedAt || ''}`);
 
-  // Hero
-  $('heroNet').textContent = eur(k.patrimoineNet);
-  $('heroCash').textContent = eur(k.tresorerie);
+  // ÉTAGE 1 : 3 HERO KPIs SYNCHRONISÉS AVEC LE DONUT
+  const totalNet = Math.max(0, Number(k.patrimoineNet || 0));
+  const cashVal = Math.max(0, Number(k.tresorerie || 0));
+  const saveVal = Math.max(0, Number(k.epargnePea || 0));
+  const savePct = totalNet > 0 ? Math.round((saveVal / totalNet) * 100) : 0;
+  const cashPct = totalNet > 0 ? 100 - savePct : 0;
+
+  $('heroNet').textContent = eur(totalNet);
+  $('heroRatioPill').textContent = `${savePct} % épargné`;
+  $('heroSaveBar').style.width = `${savePct}%`;
+  $('heroSavePct').textContent = `${savePct} %`;
+  $('heroCashPct').textContent = `${cashPct} %`;
+
+  $('heroCash').textContent = eur(cashVal);
+  $('heroCashShare').textContent = `${cashPct} % du total`;
   $('valSg').textContent = eur(k.sgSolde);
   $('valBourso').textContent = eur(k.boursoSolde);
-  $('heroSave').textContent = eur(k.epargnePea);
+  $('statRunway').textContent = `${Number(k.runwayMois || 0).toFixed(1)} mois`;
+  $('heroResteBudget').textContent = eur(k.resteBudget);
+
+  $('heroSave').textContent = eur(saveVal);
+  $('heroSaveShare').textContent = `${savePct} % du total`;
   $('valLivret').textContent = eur(k.livretASolde);
   $('valPea').textContent = eur(k.peaSolde);
+  const livGoal = Number(la.goal || 10000);
+  const livPct = livGoal > 0 ? ((Number(la.balance || 0) / livGoal) * 100).toFixed(1) : '0.0';
+  $('heroLivretProg').textContent = `Livret A : ${livPct} % de ${eur(livGoal)}`;
+  $('heroLivretInt').textContent = `+${eur(la.annualInterest)} / an`;
 
-  // Budget mensuel
-  $('budgetCapLbl').textContent = `Plafond ${eur(budgetCap)}`;
+  // ÉTAGE 3 (Gauche) : Budget mensuel
+  $('budgetCapLbl').textContent = eur(budgetCap);
   const pct = budgetCap > 0 ? Math.min(100, Math.max(0, Math.round(((budgetCap - k.resteBudget) / budgetCap) * 100))) : 0;
   const bar = $('budgetBar');
   bar.style.width = pct + '%';
@@ -103,22 +131,10 @@ function renderAll() {
   $('statAchats').textContent = eur(k.achatsMois);
   $('statAbosPaid').textContent = eur(k.abosPrelevesMois);
   $('statAbosLeft').textContent = eur(k.abosRestantsMois);
-  $('statRunway').textContent = `${Number(k.runwayMois || 0).toFixed(1)} mois`;
-  $('statAbosTotal').textContent = `Abos : ${eur(k.abosMois)}/mois (${eur(k.abosAn)}/an)`;
+  $('statAbosTotal').textContent = `Abos actifs : ${eur(k.abosMois)}/mois (${eur(k.abosAn)}/an)`;
 
-  // Catégories
-  const cats = (d.categories || []).filter((c) => c.total > 0).sort((a, b) => b.total - a.total);
-  const maxCat = cats.length ? cats[0].total : 1;
-  $('categoryBars').innerHTML = cats.length
-    ? cats.map((c) => `
-      <div class="cat-row">
-        <div class="cat-top"><span>${esc(c.name)}</span><b>${eur(c.total)}</b></div>
-        <div class="cat-track"><div class="cat-fill" style="width:${Math.round((c.total / maxCat) * 100)}%"></div></div>
-      </div>`).join('')
-    : '<div class="empty-mini">Aucune dépense confirmée enregistrée.</div>';
-
-  renderFundsDonut();
-  renderCockpitActivity();
+  renderGrandDonut();
+  renderCockpitBottom();
   renderSubscriptions();
   renderExpenses();
   renderIncomes();
@@ -126,111 +142,188 @@ function renderAll() {
   renderTransfers();
 }
 
-function renderFundsDonut() {
+// ===== ÉTAGE 2 : GRAND DONUT HUB (MES FONDS <-> DÉPENSES DU MOIS) =====
+let donutFocusCtrl = null;
+
+function renderGrandDonut() {
   const d = state.data;
   if (!d) return;
   const k = d.kpis || {};
   const pat = d.patrimoine || {};
-  const peaCash = Number(pat.peaCash || 0);
-  const peaTitles = Math.max(0, Number(pat.peaTotal || 0) - peaCash);
+  const mode = state.donutMode;
 
-  const slices = [
-    { id: 'livret', name: 'Livret A (SG)', value: Math.max(0, Number(k.livretASolde || 0)), color: '#10b981' },
-    { id: 'bourso', name: 'BoursoBank', value: Math.max(0, Number(k.boursoSolde || 0)), color: '#3b82f6' },
-    { id: 'sg', name: 'SG **** 3234', value: Math.max(0, Number(k.sgSolde || 0)), color: '#f59e0b' },
-    peaTitles > 0
-      ? { id: 'pea_cash', name: 'PEA Espèces', value: Math.max(0, peaCash), color: '#8b5cf6' }
-      : { id: 'pea', name: 'PEA BoursoBank', value: Math.max(0, Number(k.peaSolde || 0)), color: '#8b5cf6' }
-  ];
-  if (peaTitles > 0) {
-    slices.push({ id: 'pea_etf', name: 'PEA Titres ETF', value: peaTitles, color: '#ec4899' });
+  document.querySelectorAll('[data-donut-mode]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.donutMode === mode);
+  });
+
+  let slices = [];
+  let centerTitle = 'Total fonds';
+
+  if (mode === 'funds') {
+    $('donutHubTitle').textContent = '🍩 Répartition de tous mes fonds';
+    $('donutHubSub').textContent = 'Clique sur un compte ou sur ⚖️ pour recaler ton solde bancaire réel en 2 secondes';
+    centerTitle = 'Patrimoine Net';
+
+    const peaCash = Number(pat.peaCash || 0);
+    const peaTitles = Math.max(0, Number(pat.peaTotal || 0) - peaCash);
+    slices = [
+      { id: 'LIVRET_A', group: 'invest', name: 'Livret A (SG)', sub: 'Épargne • 1,7 % net', value: Math.max(0, Number(k.livretASolde || 0)), color: '#10b981', accId: 'LIVRET_A' },
+      { id: 'BOURSO', group: 'liquid', name: 'BoursoBank', sub: 'Compte courant principal', value: Math.max(0, Number(k.boursoSolde || 0)), color: '#3b82f6', accId: 'BOURSO' },
+      { id: 'SG', group: 'liquid', name: 'SG **** 3234', sub: 'Compte courant SG', value: Math.max(0, Number(k.sgSolde || 0)), color: '#f59e0b', accId: 'SG' },
+      peaTitles > 0
+        ? { id: 'PEA', group: 'invest', name: 'PEA Espèces', sub: 'Cash disponible PEA', value: Math.max(0, peaCash), color: '#8b5cf6', accId: 'PEA' }
+        : { id: 'PEA', group: 'invest', name: 'PEA BoursoBank', sub: 'Investissement long terme', value: Math.max(0, Number(k.peaSolde || 0)), color: '#8b5cf6', accId: 'PEA' }
+    ];
+    if (peaTitles > 0) {
+      slices.push({ id: 'PEA_ETF', group: 'invest', name: 'PEA Titres ETF', sub: 'Portefeuille ETF live', value: peaTitles, color: '#ec4899', accId: null });
+    }
+  } else {
+    const now = new Date();
+    const curMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const monthName = now.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+    $('donutHubTitle').textContent = `📊 Répartition des dépenses (${monthName})`;
+    $('donutHubSub').textContent = 'Achats confirmés du mois + abonnements déjà prélevés par catégorie';
+    centerTitle = 'Décaissé mois';
+
+    const catMap = new Map();
+    (d.expenses || []).filter((e) => e.confirmed && String(e.date || '').startsWith(curMonth)).forEach((e) => {
+      const c = e.category || 'Autre';
+      catMap.set(c, (catMap.get(c) || 0) + e.amount);
+    });
+    const paidSubs = buildSubOccurrencesForMonth(d.subscriptions, now.getFullYear(), now.getMonth()).filter((s) => s.paid);
+    const subsTotal = paidSubs.reduce((s, x) => s + x.amount, 0);
+    if (subsTotal > 0) catMap.set('🔄 Abonnements prélevés', subsTotal);
+
+    const palette = ['#8b5cf6', '#ef4444', '#f59e0b', '#3b82f6', '#10b981', '#ec4899', '#06b6d4'];
+    let idx = 0;
+    slices = Array.from(catMap.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, val]) => ({
+        id: 'CAT_' + idx,
+        group: 'spend',
+        name: name,
+        sub: name.startsWith('🔄') ? `${paidSubs.length} prélèvement(s) auto` : 'Dépenses du mois',
+        value: Math.round(val * 100) / 100,
+        color: name.startsWith('🔄') ? '#8b5cf6' : palette[(idx++ % (palette.length - 1)) + 1],
+        accId: null
+      }));
   }
 
   const total = slices.reduce((s, x) => s + x.value, 0);
-  const savePct = total > 0 ? Math.round(((Number(k.epargnePea || 0)) / total) * 100) : 0;
-  $('donutRatioBadge').textContent = `Épargne & PEA : ${savePct} %`;
-
   const wrap = $('fundsDonutWrap');
   const legend = $('fundsDonutLegend');
+
   if (total <= 0) {
-    wrap.innerHTML = '<div class="empty-mini">Aucun fond</div>';
+    wrap.innerHTML = '<div class="empty-mini">Aucune donnée sur cette vue.</div>';
     legend.innerHTML = '';
+    donutFocusCtrl = null;
     return;
   }
 
-  const r = 68;
+  const r = 96;
   const C = 2 * Math.PI * r;
   const nonZero = slices.filter((s) => s.value > 0);
-  const gap = nonZero.length > 1 ? 3 : 0;
+  const gap = nonZero.length > 1 ? 4.5 : 0;
   let offset = 0;
 
   const paths = nonZero.map((s) => {
     const rawLen = (s.value / total) * C;
-    const drawLen = Math.max(2, rawLen - gap);
-    const seg = `<circle class="donut-seg" data-slice="${s.id}" cx="92" cy="92" r="${r}" fill="none"
-      stroke="${s.color}" stroke-width="24" stroke-linecap="butt"
+    const drawLen = Math.max(3, rawLen - gap);
+    const seg = `<circle class="donut-seg" data-slice="${s.id}" data-group="${s.group}" cx="134" cy="134" r="${r}" fill="none"
+      stroke="${s.color}" stroke-width="30" stroke-linecap="butt"
       stroke-dasharray="${drawLen.toFixed(2)} ${(C - drawLen).toFixed(2)}"
-      stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 92 92)"/>`;
+      stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 134 134)"/>`;
     offset += rawLen;
     return seg;
   }).join('');
 
   wrap.innerHTML = `
-    <svg class="donut-svg" viewBox="0 0 184 184" aria-label="Répartition de tous tes fonds">
-      <circle cx="92" cy="92" r="${r}" fill="none" stroke="rgba(148,163,184,0.12)" stroke-width="24"/>
+    <svg class="donut-svg" viewBox="0 0 268 268" aria-label="${esc(centerTitle)}">
+      <circle cx="134" cy="134" r="${r}" fill="none" stroke="rgba(148,163,184,0.1)" stroke-width="30"/>
       ${paths}
     </svg>
     <div class="donut-center">
-      <span class="donut-center-lbl" id="donutCenterLbl">Total fonds</span>
+      <span class="donut-center-lbl" id="donutCenterLbl">${esc(centerTitle)}</span>
       <span class="donut-center-val" id="donutCenterVal">${eur(total)}</span>
       <span class="donut-center-pct" id="donutCenterPct">100 %</span>
     </div>`;
 
   legend.innerHTML = slices.map((s) => {
-    const pct = total > 0 ? ((s.value / total) * 100).toFixed(1) : '0.0';
+    const pct = total > 0 ? ((s.value / total) * 100) : 0;
     return `
-      <div class="legend-row" data-slice="${s.id}">
-        <div class="legend-left">
-          <span class="legend-dot" style="background:${s.color}"></span>
-          <span class="legend-name">${esc(s.name)}</span>
+      <div class="fund-card" data-slice="${s.id}" data-group="${s.group}">
+        <div class="fund-card-top">
+          <div class="fund-id">
+            <span class="legend-dot" style="background:${s.color}"></span>
+            <div style="min-width:0;">
+              <div class="fund-name">${esc(s.name)}</div>
+              <div class="fund-type">${esc(s.sub)}</div>
+            </div>
+          </div>
+          ${s.accId ? `<button type="button" class="fund-rec-btn" data-quick-rec="${s.accId}" title="Recaler ce compte sur ton solde bancaire réel">⚖️</button>` : ''}
         </div>
-        <div class="legend-right">
-          <span class="legend-amt">${eur(s.value)}</span>
-          <span class="legend-pct">${pct} %</span>
+        <div class="fund-card-mid">
+          <span class="fund-amt">${eur(s.value)}</span>
+          <span class="fund-pct" style="color:${s.color}">${pct.toFixed(1)} %</span>
+        </div>
+        <div class="fund-bar-track">
+          <div class="fund-bar-fill" style="width:${Math.max(2, pct).toFixed(1)}%;background:${s.color}"></div>
         </div>
       </div>`;
   }).join('');
 
-  const setFocus = (id) => {
-    const s = slices.find((x) => x.id === id);
+  const setFocus = (id, groupFilter = null) => {
     wrap.querySelectorAll('.donut-seg').forEach((el) => {
-      const match = el.dataset.slice === id;
-      el.classList.toggle('dim', Boolean(id) && !match);
-      el.setAttribute('stroke-width', match ? '28' : '24');
+      const match = groupFilter ? (el.dataset.group === groupFilter) : (el.dataset.slice === id);
+      const hasAny = Boolean(id || groupFilter);
+      el.classList.toggle('dim', hasAny && !match);
+      el.setAttribute('stroke-width', match ? '36' : '30');
     });
-    legend.querySelectorAll('.legend-row').forEach((el) => {
-      el.classList.toggle('active', el.dataset.slice === id);
+    legend.querySelectorAll('.fund-card').forEach((el) => {
+      const match = groupFilter ? (el.dataset.group === groupFilter) : (el.dataset.slice === id);
+      el.classList.toggle('active', Boolean(id || groupFilter) && match);
     });
-    if (s) {
-      $('donutCenterLbl').textContent = s.name;
-      $('donutCenterVal').textContent = eur(s.value);
-      $('donutCenterPct').textContent = `${((s.value / total) * 100).toFixed(1)} %`;
+
+    if (groupFilter) {
+      const matched = slices.filter((x) => x.group === groupFilter);
+      const sum = matched.reduce((a, b) => a + b.value, 0);
+      $('donutCenterLbl').textContent = groupFilter === 'liquid' ? 'Trésorerie Liquide' : 'Capital qui travaille';
+      $('donutCenterVal').textContent = eur(sum);
+      $('donutCenterPct').textContent = `${((sum / total) * 100).toFixed(1)} %`;
+    } else if (id) {
+      const s = slices.find((x) => x.id === id);
+      if (s) {
+        $('donutCenterLbl').textContent = s.name;
+        $('donutCenterVal').textContent = eur(s.value);
+        $('donutCenterPct').textContent = `${((s.value / total) * 100).toFixed(1)} %`;
+      }
     } else {
-      $('donutCenterLbl').textContent = 'Total fonds';
+      $('donutCenterLbl').textContent = centerTitle;
       $('donutCenterVal').textContent = eur(total);
       $('donutCenterPct').textContent = '100 %';
     }
   };
+
+  donutFocusCtrl = { setFocus };
 
   wrap.querySelectorAll('.donut-seg').forEach((el) => {
     el.addEventListener('mouseenter', () => setFocus(el.dataset.slice));
     el.addEventListener('mouseleave', () => setFocus(null));
     el.addEventListener('click', () => setFocus(el.dataset.slice));
   });
-  legend.querySelectorAll('.legend-row').forEach((el) => {
+  legend.querySelectorAll('.fund-card').forEach((el) => {
     el.addEventListener('mouseenter', () => setFocus(el.dataset.slice));
     el.addEventListener('mouseleave', () => setFocus(null));
-    el.addEventListener('click', () => setFocus(el.dataset.slice));
+    el.addEventListener('click', (ev) => {
+      if (ev.target.closest('[data-quick-rec]')) return;
+      setFocus(el.dataset.slice);
+    });
+  });
+  legend.querySelectorAll('[data-quick-rec]').forEach((btn) => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      openReconcileModal(btn.dataset.quickRec);
+    });
   });
 }
 
@@ -256,7 +349,7 @@ function nextBillingDate(sub) {
   return d;
 }
 
-function renderCockpitActivity() {
+function renderCockpitBottom() {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const subs = (state.data?.subscriptions || [])
@@ -267,10 +360,6 @@ function renderCockpitActivity() {
       return { ...s, nextDate: dt, daysLeft: diff };
     })
     .sort((a, b) => a.daysLeft - b.daysLeft);
-
-  $('nextBillSummary').textContent = subs.length
-    ? `Prochain : ${subs[0].name} (J-${subs[0].daysLeft})`
-    : 'Aucun abonnement actif';
 
   $('upcomingBillsList').innerHTML = subs.length
     ? subs.slice(0, 3).map((s) => {
@@ -289,26 +378,44 @@ function renderCockpitActivity() {
       }).join('')
     : '<div class="empty-mini">Aucun prélèvement à venir.</div>';
 
-  const recentPaidSubs = buildPaidSubsRange(state.data?.subscriptions, -1, 0);
-  const recent = [
-    ...(state.data?.expenses || []).filter((e) => e.confirmed),
-    ...recentPaidSubs
-  ].sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 4);
+  // Fil unifié des 6 dernières opérations (Dépenses + Abos prélevés + Revenus + Virements)
+  const feed = [];
+  (state.data?.expenses || []).filter((e) => e.confirmed).forEach((e) => {
+    feed.push({ date: e.date, kind: 'exp', title: e.label, meta: `${e.date} • ${e.account}`, amount: -e.amount });
+  });
+  buildPaidSubsRange(state.data?.subscriptions, -1, 0).forEach((s) => {
+    feed.push({ date: s.date, kind: 'sub', title: `🔄 ${s.label}`, meta: `${s.date} • ${s.account} • Abo prélevé`, amount: -s.amount });
+  });
+  (state.data?.incomes || []).filter((i) => i.received).forEach((i) => {
+    feed.push({ date: i.date, kind: 'inc', title: `💰 ${i.label}`, meta: `${i.date} • ${i.account} • Revenu`, amount: i.amount });
+  });
+  (state.data?.transfers || []).forEach((t) => {
+    feed.push({ date: t.date, kind: 'tr', title: `🔄 ${t.from} → ${t.to}`, meta: `${t.date} • Virement interne`, amount: t.amount });
+  });
 
-  $('recentTxList').innerHTML = recent.length
-    ? recent.map((e) => `
-      <div class="mini-row" style="${e.isSub ? 'border-color:rgba(167,139,250,0.45);background:rgba(139,92,246,0.1);' : ''}">
-        <div class="mini-row-left">
-          <b>${e.isSub ? '🔄 ' : ''}${esc(e.label)}</b>
-          <span class="muted">${esc(e.date)} • ${esc(e.account)}${e.isSub ? ' • Abo prélevé' : ''}</span>
-        </div>
-        <div class="mini-row-right">
-          <b class="tx-amount ${e.isSub ? 'sub-amt' : 'neg'}" style="font-size:13px;">-${eur(e.amount)}</b>
-        </div>
-      </div>`).join('')
-    : '<div class="empty-mini">Aucune dépense confirmée.</div>';
+  feed.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const top = feed.slice(0, 6);
+
+  $('recentTxList').innerHTML = top.length
+    ? top.map((item) => {
+        const rowCls = item.kind === 'sub' ? 'is-sub' : item.kind === 'inc' ? 'is-inc' : item.kind === 'tr' ? 'is-tr' : '';
+        const amtCls = item.kind === 'sub' ? 'sub-amt' : item.kind === 'inc' ? 'pos' : item.kind === 'tr' ? 'tr-amt' : 'neg';
+        const sign = item.kind === 'inc' ? '+' : item.kind === 'tr' ? '' : '-';
+        return `
+          <div class="mini-row ${rowCls}">
+            <div class="mini-row-left">
+              <b>${esc(item.title)}</b>
+              <span class="muted">${esc(item.meta)}</span>
+            </div>
+            <div class="mini-row-right">
+              <b class="tx-amount ${amtCls}" style="font-size:13.5px;">${sign}${eur(Math.abs(item.amount))}</b>
+            </div>
+          </div>`;
+      }).join('')
+    : '<div class="empty-mini">Aucune opération enregistrée.</div>';
 }
 
+// ===== ABONNEMENTS, CALENDRIER & JOURNAL =====
 function renderSubscriptions() {
   const subs = state.data?.subscriptions || [];
   const activeCount = subs.filter((s) => s.active).length;
@@ -318,10 +425,11 @@ function renderSubscriptions() {
       <div class="sub-card ${s.active ? '' : 'paused'}">
         <div class="sub-head">
           <strong>${esc(s.name)}</strong>
-          <div style="display:flex;gap:6px;">
+          <div style="display:flex;gap:5px;">
             <button class="btn-sm ${s.active ? 'btn-emerald' : 'btn-secondary'}" data-toggle-sub="${esc(s.id)}" data-active="${s.active ? '1' : '0'}">
-              ${s.active ? '🟢 Actif' : '⏸️ Suspendu'}
+              ${s.active ? '🟢 Actif' : '⏸️ Pause'}
             </button>
+            <button class="btn-secondary btn-sm" data-edit-sub="${esc(s.id)}" title="Modifier">✏️</button>
             <button class="btn-danger btn-sm" data-del-sub="${esc(s.id)}" title="Supprimer">🗑️</button>
           </div>
         </div>
@@ -412,8 +520,10 @@ function renderExpenseCalendar() {
   $('calMonthLbl').textContent = monthDate.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
 
   const mode = $('expFilterStatus').value;
+  const accFilter = $('expFilterAccount').value;
   const exps = (state.data?.expenses || []).filter((e) => {
     if (!String(e.date || '').startsWith(monthPrefix)) return false;
+    if (accFilter !== 'ALL' && e.account !== accFilter) return false;
     if (mode === 'SUBS') return false;
     if (mode === 'CONFIRMED' && !e.confirmed) return false;
     if (mode === 'SIM' && e.confirmed) return false;
@@ -422,9 +532,9 @@ function renderExpenseCalendar() {
 
   const subOccs = mode === 'SIM'
     ? []
-    : buildSubOccurrencesForMonth(state.data?.subscriptions, y, m);
+    : buildSubOccurrencesForMonth(state.data?.subscriptions, y, m)
+        .filter((s) => accFilter === 'ALL' || s.account === accFilter);
 
-  // Agréger par jour (achats + abonnements distincts, zéro empilement)
   const byDay = new Map();
   const ensureDay = (d) => {
     if (!byDay.has(d)) byDay.set(d, { purchaseAmt: 0, simAmt: 0, purchaseCount: 0, paidSubAmt: 0, dueSubAmt: 0, subs: [] });
@@ -440,29 +550,19 @@ function renderExpenseCalendar() {
     if (!day) return;
     const entry = ensureDay(day);
     entry.purchaseCount += 1;
-    if (e.confirmed) {
-      entry.purchaseAmt += e.amount;
-      totalPurchases += e.amount;
-    } else {
-      entry.simAmt += e.amount;
-    }
+    if (e.confirmed) { entry.purchaseAmt += e.amount; totalPurchases += e.amount; }
+    else { entry.simAmt += e.amount; }
   });
 
   subOccs.forEach((sub) => {
     const entry = ensureDay(sub.day);
     entry.subs.push(sub);
-    if (sub.paid) {
-      entry.paidSubAmt += sub.amount;
-      totalPaidSubs += sub.amount;
-      paidSubsCount += 1;
-    } else {
-      entry.dueSubAmt += sub.amount;
-    }
+    if (sub.paid) { entry.paidSubAmt += sub.amount; totalPaidSubs += sub.amount; paidSubsCount += 1; }
+    else { entry.dueSubAmt += sub.amount; }
   });
 
   const totalOutflow = totalPurchases + totalPaidSubs;
-  let peakDay = null;
-  let peakAmt = 0;
+  let peakDay = null, peakAmt = 0;
   byDay.forEach((v, d) => {
     const dayReal = v.purchaseAmt + v.paidSubAmt;
     if (dayReal > peakAmt) { peakAmt = dayReal; peakDay = d; }
@@ -472,17 +572,13 @@ function renderExpenseCalendar() {
   $('calSumTotal').textContent = totalOutflow > 0 ? `-${eur(totalOutflow)}` : '0,00 €';
   $('calSumPurchases').textContent = totalPurchases > 0 ? `-${eur(totalPurchases)}` : '0,00 €';
   $('calSumSubs').textContent = totalPaidSubs > 0 ? `-${eur(totalPaidSubs)} (${paidSubsCount})` : '0,00 €';
-  $('calSumPeak').textContent = peakDay
-    ? `${String(peakDay).padStart(2, '0')}/${String(m + 1).padStart(2, '0')} (${eur(peakAmt)})`
-    : '—';
+  $('calSumPeak').textContent = peakDay ? `${String(peakDay).padStart(2, '0')}/${String(m + 1).padStart(2, '0')} (${eur(peakAmt)})` : '—';
 
   const firstDow = (new Date(y, m, 1).getDay() + 6) % 7;
   const todayStr = todayIso();
 
   let html = '';
-  for (let i = 0; i < firstDow; i++) {
-    html += '<div class="cal-cell empty"></div>';
-  }
+  for (let i = 0; i < firstDow; i++) html += '<div class="cal-cell empty"></div>';
   for (let d = 1; d <= daysInMonth; d++) {
     const iso = `${monthPrefix}-${String(d).padStart(2, '0')}`;
     const info = byDay.get(d);
@@ -527,12 +623,12 @@ function renderExpenses() {
 
   const q = ($('expSearch').value || '').trim().toLowerCase();
   const mode = $('expFilterStatus').value;
+  const accFilter = $('expFilterAccount').value;
   const monthPrefix = `${state.calYear}-${String(state.calMonth + 1).padStart(2, '0')}`;
 
   $('scopeMonth').classList.toggle('active-scope', state.expScope === 'month' && !state.selectedDay);
   $('scopeAll').classList.toggle('active-scope', state.expScope === 'all' && !state.selectedDay);
 
-  // Construire les abonnements déjà prélevés correspondant à la période affichée (0 doublon en BDD !)
   const paidSubs = state.expScope === 'all' && !state.selectedDay
     ? buildPaidSubsRange(state.data?.subscriptions, -3, 0)
     : buildSubOccurrencesForMonth(state.data?.subscriptions, state.calYear, state.calMonth).filter((s) => s.paid);
@@ -545,6 +641,7 @@ function renderExpenses() {
   const list = combined.filter((e) => {
     if (state.selectedDay && e.date !== state.selectedDay) return false;
     if (!state.selectedDay && state.expScope === 'month' && !String(e.date || '').startsWith(monthPrefix)) return false;
+    if (accFilter !== 'ALL' && e.account !== accFilter) return false;
     if (mode === 'CONFIRMED' && (e.isSub || !e.confirmed)) return false;
     if (mode === 'SUBS' && !e.isSub) return false;
     if (mode === 'SIM' && (e.isSub || e.confirmed)) return false;
@@ -552,7 +649,6 @@ function renderExpenses() {
     return `${e.label} ${e.category} ${e.account} ${e.date}`.toLowerCase().includes(q);
   });
 
-  // Bandeau jour sélectionné
   const banner = $('selectedDayBanner');
   if (state.selectedDay) {
     const dayTotal = list.filter((x) => x.confirmed).reduce((s, x) => s + x.amount, 0);
@@ -622,6 +718,7 @@ function renderExpenses() {
               </div>
               <div class="tx-right">
                 <span class="tx-amount ${e.confirmed ? 'neg' : 'sim'}">-${eur(e.amount)}</span>
+                <button class="btn-secondary btn-sm" data-edit-exp="${esc(e.id)}" title="Modifier">✏️</button>
                 <button class="btn-secondary btn-sm" data-toggle-exp="${esc(e.id)}" data-confirmed="${e.confirmed ? '1' : '0'}" title="Basculer Confirmé / Simulation">
                   ${e.confirmed ? '🧪' : '✅'}
                 </button>
@@ -654,6 +751,7 @@ function renderIncomes() {
         </div>
         <div class="tx-right">
           <span class="tx-amount ${inc.received ? 'pos' : 'sim'}">+${eur(inc.amount)}</span>
+          <button class="btn-secondary btn-sm" data-edit-inc="${esc(inc.id)}" title="Modifier">✏️</button>
           ${inc.received
             ? `<button class="btn-secondary btn-sm" data-inc-id="${esc(inc.id)}" data-next="En attente" title="Repasser en attente">⏳</button>`
             : `<button class="btn-emerald btn-sm" data-inc-id="${esc(inc.id)}" data-next="Encaissé">🟢 Encaisser</button>`}
@@ -711,10 +809,8 @@ function renderSimulator() {
     ? Number(state.data?.patrimoine?.livretA?.balance || 100)
     : Number(state.data?.patrimoine?.peaTotal || 10);
 
-  let bal = startBal;
-  let invested = startBal;
+  let bal = startBal, invested = startBal;
   const pts = [{ y: 0, bal, invested }];
-
   for (let m = 1; m <= years * 12; m++) {
     const contrib = invested < cap ? Math.min(monthly, cap - invested) : 0;
     bal = (bal + contrib) * (1 + r);
@@ -730,7 +826,6 @@ function renderSimulator() {
   const maxY = Math.max(1000, bal);
   const xOf = (i) => pad + (i / Math.max(1, pts.length - 1)) * (W - pad * 2);
   const yOf = (v) => H - pad - (v / maxY) * (H - pad * 2);
-
   const lineVal = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(p.bal).toFixed(1)}`).join(' ');
   const areaVal = `${lineVal} L${xOf(pts.length - 1).toFixed(1)},${H - pad} L${pad},${H - pad} Z`;
   const lineInv = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(p.invested).toFixed(1)}`).join(' ');
@@ -774,7 +869,7 @@ function renderTransfers() {
           <div class="tx-meta"><span>📅 ${esc(t.date)}</span><span>📝 ${esc(t.note)}</span><span>🟢 ${esc(t.status)}</span></div>
         </div>
         <div class="tx-right">
-          <span class="tx-amount pos">${eur(t.amount)}</span>
+          <span class="tx-amount tr-amt">${eur(t.amount)}</span>
           <button class="btn-danger btn-sm" data-del-tr="${esc(t.id)}" title="Supprimer">🗑️</button>
         </div>
       </div>`).join('')
@@ -808,34 +903,150 @@ function updateTransferPreview() {
     ${esc(toAcc.name)} : ${eur(toAcc.balance)} → <b>${eur(newTo)}</b>`;
 }
 
-function openReconcileModal() {
-  const accounts = state.data?.accounts || [];
-  $('recAccount').innerHTML = accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.name)} (actuel : ${eur(a.balance)})</option>`).join('');
-  if (accounts.length) $('recBalance').value = accounts[0].balance;
-  openModal('reconcileModal');
-}
-
+// ===== MODALS HELPERS (AJOUT & ÉDITION) =====
 function openModal(id) { $(id).classList.remove('hidden'); }
 function closeModal(id) { $(id).classList.add('hidden'); }
 
-// ===== EVENTS =====
-$('navTabs').addEventListener('click', (e) => {
-  const b = e.target.closest('.nav-tab');
-  if (b) switchView(b.dataset.view);
-});
+function openReconcileModal(presetAccId = null) {
+  const accounts = state.data?.accounts || [];
+  $('recAccount').innerHTML = accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.name)} (actuel : ${eur(a.balance)})</option>`).join('');
+  const chosen = accounts.find((a) => a.id === presetAccId) || accounts[0];
+  if (chosen) {
+    $('recAccount').value = chosen.id;
+    $('recBalance').value = chosen.balance;
+  }
+  openModal('reconcileModal');
+}
 
-const openExpModal = (presetDate) => {
-  $('expDate').value = typeof presetDate === 'string' && presetDate ? presetDate : todayIso();
-  $('expAmount').value = '';
-  $('expLabel').value = '';
-  $('expConfirmed').checked = true;
+function openExpModal(presetDateOrItem) {
+  if (presetDateOrItem && typeof presetDateOrItem === 'object') {
+    const e = presetDateOrItem;
+    $('expModalTitle').textContent = '✏️ Modifier la dépense';
+    $('expEditId').value = e.id;
+    $('expDate').value = e.date || todayIso();
+    $('expAmount').value = e.amount;
+    $('expLabel').value = e.label;
+    $('expCategory').value = e.category;
+    $('expAccount').value = e.account;
+    $('expConfirmed').checked = e.confirmed;
+  } else {
+    $('expModalTitle').textContent = '💸 Nouvelle dépense';
+    $('expEditId').value = '';
+    $('expDate').value = typeof presetDateOrItem === 'string' && presetDateOrItem ? presetDateOrItem : todayIso();
+    $('expAmount').value = '';
+    $('expLabel').value = '';
+    $('expConfirmed').checked = true;
+  }
   openModal('expenseModal');
-};
+}
+
+function openIncModal(item = null) {
+  if (item) {
+    $('incModalTitle').textContent = '✏️ Modifier le revenu';
+    $('incEditId').value = item.id;
+    $('incSection').value = item.section || 'annexe';
+    $('incDate').value = item.date || todayIso();
+    $('incAmount').value = item.amount;
+    $('incLabel').value = item.label;
+    $('incAccount').value = item.account || 'BoursoBank';
+    $('incStatus').value = item.received ? 'Encaissé' : (item.status || 'En attente');
+    $('incSource').value = item.source || '';
+  } else {
+    $('incModalTitle').textContent = '💰 Nouveau revenu / aide';
+    $('incEditId').value = '';
+    $('incDate').value = todayIso();
+    $('incAmount').value = '';
+    $('incLabel').value = '';
+    $('incSource').value = '';
+  }
+  openModal('incomeModal');
+}
+
+function openSubModal(sub = null) {
+  if (sub) {
+    $('subModalTitle').textContent = '✏️ Modifier l\'abonnement';
+    $('subEditId').value = sub.id;
+    $('subName').value = sub.name;
+    $('subMonthly').value = sub.monthly;
+    $('subCycle').value = String(sub.cycleDays === 28 ? 28 : 30);
+    $('subAccount').value = sub.account || 'BoursoBank';
+    $('subDay').value = sub.day || 1;
+    $('subCategory').value = sub.category || 'Services & Abonnements';
+  } else {
+    $('subModalTitle').textContent = '🔄 Nouvel abonnement';
+    $('subEditId').value = '';
+    $('subName').value = '';
+    $('subMonthly').value = '';
+    $('subCycle').value = '30';
+    $('subDay').value = '1';
+    $('subCategory').value = 'Services & Abonnements';
+  }
+  openModal('subModal');
+}
+
+function exportCsv() {
+  const d = state.data;
+  if (!d) return showToast('Aucune donnée à exporter.', 'err');
+  const rows = [['Type', 'Date', 'Libelle', 'Categorie', 'Compte', 'Montant_EUR', 'Statut']];
+  (d.expenses || []).forEach((e) => rows.push(['Depense', e.date, e.label, e.category, e.account, (-e.amount).toFixed(2), e.status]));
+  (d.incomes || []).forEach((i) => rows.push(['Revenu', i.date, i.label, i.category, i.account, i.amount.toFixed(2), i.status]));
+  (d.transfers || []).forEach((t) => rows.push(['Virement', t.date, `${t.from} -> ${t.to}`, t.note, t.from, t.amount.toFixed(2), t.status]));
+  const csv = '\uFEFF' + rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `finance-pascal-${todayIso()}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  showToast('📥 Export CSV téléchargé', 'ok');
+}
+
+// ===== EVENTS =====
+$('navTabs').addEventListener('click', (e) => { const b = e.target.closest('.nav-tab'); if (b) switchView(b.dataset.view); });
+$('mobileNavTabs').addEventListener('click', (e) => { const b = e.target.closest('.nav-tab'); if (b) switchView(b.dataset.view); });
+
 $('btnQuickExpense').addEventListener('click', () => openExpModal());
-$('qaExpense').addEventListener('click', () => openExpModal());
+$('btnQuickExpenseMob').addEventListener('click', () => openExpModal());
 $('btnAddExpense2').addEventListener('click', () => openExpModal(state.selectedDay));
 $('btnAddForDay').addEventListener('click', () => openExpModal(state.selectedDay));
 $('btnClearDay').addEventListener('click', () => { state.selectedDay = null; renderExpenses(); });
+
+$('btnCockpitIncome').addEventListener('click', () => openIncModal());
+$('btnAddIncome').addEventListener('click', () => openIncModal());
+$('btnCockpitReconcile').addEventListener('click', () => openReconcileModal());
+$('btnAddSub').addEventListener('click', () => openSubModal());
+$('btnGoExpenses').addEventListener('click', () => switchView('expenses'));
+$('btnExportCsv').addEventListener('click', exportCsv);
+
+const openSettings = () => {
+  $('cfgUrl').value = DEFAULT_API_URL || getApiUrl();
+  $('cfgToken').value = getApiToken();
+  openModal('settingsModal');
+};
+$('btnRefresh').addEventListener('click', () => loadAll(false));
+$('btnRefreshMob').addEventListener('click', () => loadAll(false));
+$('btnSettings').addEventListener('click', openSettings);
+$('btnSettingsMob').addEventListener('click', openSettings);
+
+// Synchronisation survol des 3 KPIs du haut avec le Grand Donut
+document.querySelectorAll('.hero-card[data-kpi-group]').forEach((card) => {
+  card.addEventListener('mouseenter', () => {
+    if (state.donutMode !== 'funds' || !donutFocusCtrl) return;
+    const grp = card.dataset.kpiGroup;
+    donutFocusCtrl.setFocus(null, grp === 'all' ? null : grp);
+  });
+  card.addEventListener('mouseleave', () => {
+    if (donutFocusCtrl) donutFocusCtrl.setFocus(null, null);
+  });
+});
+
+// Switch Grand Donut (Mes Fonds <-> Dépenses du mois)
+$('donutModeSwitch').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-donut-mode]');
+  if (!b) return;
+  state.donutMode = b.dataset.donutMode;
+  renderGrandDonut();
+});
 
 $('calPrev').addEventListener('click', () => {
   state.calMonth -= 1;
@@ -864,42 +1075,8 @@ $('calGrid').addEventListener('click', (e) => {
   state.selectedDay = state.selectedDay === iso ? null : iso;
   renderExpenses();
 });
-$('scopeMonth').addEventListener('click', () => {
-  state.expScope = 'month';
-  state.selectedDay = null;
-  state.expLimit = 30;
-  renderExpenses();
-});
-$('scopeAll').addEventListener('click', () => {
-  state.expScope = 'all';
-  state.selectedDay = null;
-  state.expLimit = 30;
-  renderExpenses();
-});
-
-const openIncModal = () => {
-  $('incDate').value = todayIso();
-  $('incAmount').value = '';
-  $('incLabel').value = '';
-  $('incSource').value = '';
-  openModal('incomeModal');
-};
-$('qaIncome').addEventListener('click', openIncModal);
-$('btnAddIncome').addEventListener('click', openIncModal);
-$('qaTransfer').addEventListener('click', () => switchView('transfers'));
-$('qaReconcile').addEventListener('click', openReconcileModal);
-$('btnAddSub').addEventListener('click', () => {
-  $('subName').value = '';
-  $('subMonthly').value = '';
-  $('subDay').value = '1';
-  openModal('subModal');
-});
-$('btnRefresh').addEventListener('click', () => loadAll(false));
-$('btnSettings').addEventListener('click', () => {
-  $('cfgUrl').value = DEFAULT_API_URL || getApiUrl();
-  $('cfgToken').value = getApiToken();
-  openModal('settingsModal');
-});
+$('scopeMonth').addEventListener('click', () => { state.expScope = 'month'; state.selectedDay = null; state.expLimit = 30; renderExpenses(); });
+$('scopeAll').addEventListener('click', () => { state.expScope = 'all'; state.selectedDay = null; state.expLimit = 30; renderExpenses(); });
 
 $('recAccount').addEventListener('change', () => {
   const acc = (state.data?.accounts || []).find((a) => a.id === $('recAccount').value);
@@ -910,6 +1087,7 @@ $('expSearch').addEventListener('input', (e) => {
   if (e.target.hasAttribute('readonly')) { e.target.value = ''; return; }
   renderExpenses();
 });
+$('expFilterAccount').addEventListener('change', renderExpenses);
 $('expFilterStatus').addEventListener('change', renderExpenses);
 $('simMonthly').addEventListener('input', renderSimulator);
 $('simYears').addEventListener('input', renderSimulator);
@@ -922,9 +1100,11 @@ $('expenseForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const btn = $('btnSaveExp');
   btn.disabled = true;
+  const editId = $('expEditId').value;
   try {
     await apiPost({
-      action: 'add_expense',
+      action: editId ? 'edit_expense' : 'add_expense',
+      id: editId || undefined,
       date: $('expDate').value,
       amount: $('expAmount').value,
       label: $('expLabel').value,
@@ -933,7 +1113,7 @@ $('expenseForm').addEventListener('submit', async (e) => {
       confirmed: $('expConfirmed').checked
     });
     closeModal('expenseModal');
-    showToast('✅ Dépense enregistrée !', 'ok');
+    showToast(editId ? '✅ Dépense modifiée !' : '✅ Dépense enregistrée !', 'ok');
     await loadAll(true);
   } catch (err) { showToast('❌ ' + err.message, 'err'); } finally { btn.disabled = false; }
 });
@@ -942,9 +1122,11 @@ $('subForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const btn = $('btnSaveSub');
   btn.disabled = true;
+  const editId = $('subEditId').value;
   try {
     await apiPost({
-      action: 'add_sub',
+      action: editId ? 'edit_sub' : 'add_sub',
+      id: editId || undefined,
       name: $('subName').value,
       monthly: $('subMonthly').value,
       cycleDays: Number($('subCycle').value),
@@ -954,7 +1136,7 @@ $('subForm').addEventListener('submit', async (e) => {
       anchorDate: todayIso()
     });
     closeModal('subModal');
-    showToast('✅ Abonnement ajouté !', 'ok');
+    showToast(editId ? '✅ Abonnement modifié !' : '✅ Abonnement ajouté !', 'ok');
     await loadAll(true);
   } catch (err) { showToast('❌ ' + err.message, 'err'); } finally { btn.disabled = false; }
 });
@@ -964,11 +1146,7 @@ $('reconcileForm').addEventListener('submit', async (e) => {
   const btn = $('btnSaveRec');
   btn.disabled = true;
   try {
-    await apiPost({
-      action: 'reconcile_account',
-      accountId: $('recAccount').value,
-      balance: Number($('recBalance').value)
-    });
+    await apiPost({ action: 'reconcile_account', accountId: $('recAccount').value, balance: Number($('recBalance').value) });
     closeModal('reconcileModal');
     showToast('⚖️ Solde réel synchronisé !', 'ok');
     await loadAll(true);
@@ -979,9 +1157,11 @@ $('incomeForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const btn = $('btnSaveInc');
   btn.disabled = true;
+  const editId = $('incEditId').value;
   try {
     await apiPost({
-      action: 'add_income',
+      action: editId ? 'edit_income' : 'add_income',
+      id: editId || undefined,
       section: $('incSection').value,
       date: $('incDate').value,
       amount: $('incAmount').value,
@@ -991,7 +1171,7 @@ $('incomeForm').addEventListener('submit', async (e) => {
       source: $('incSource').value
     });
     closeModal('incomeModal');
-    showToast('✅ Revenu enregistré !', 'ok');
+    showToast(editId ? '✅ Revenu modifié !' : '✅ Revenu enregistré !', 'ok');
     await loadAll(true);
   } catch (err) { showToast('❌ ' + err.message, 'err'); } finally { btn.disabled = false; }
 });
@@ -1016,6 +1196,12 @@ $('transferForm').addEventListener('submit', async (e) => {
 });
 
 $('subsList').addEventListener('click', async (e) => {
+  const ed = e.target.closest('[data-edit-sub]');
+  if (ed) {
+    const sub = (state.data?.subscriptions || []).find((s) => s.id === ed.dataset.editSub);
+    if (sub) openSubModal(sub);
+    return;
+  }
   const b = e.target.closest('[data-toggle-sub]');
   if (b) {
     b.disabled = true;
@@ -1038,18 +1224,18 @@ $('subsList').addEventListener('click', async (e) => {
 });
 
 $('expensesList').addEventListener('click', async (e) => {
-  const loadMore = e.target.closest('#btnLoadMoreExp');
-  if (loadMore) {
-    state.expLimit += 30;
-    renderExpenses();
-    return;
-  }
+  if (e.target.closest('#btnLoadMoreExp')) { state.expLimit += 30; renderExpenses(); return; }
   const dayToggle = e.target.closest('[data-toggle-day]');
   if (dayToggle) {
     const k = dayToggle.dataset.toggleDay;
-    if (state.collapsedDays.has(k)) state.collapsedDays.delete(k);
-    else state.collapsedDays.add(k);
+    if (state.collapsedDays.has(k)) state.collapsedDays.delete(k); else state.collapsedDays.add(k);
     renderExpenses();
+    return;
+  }
+  const ed = e.target.closest('[data-edit-exp]');
+  if (ed) {
+    const item = (state.data?.expenses || []).find((x) => x.id === ed.dataset.editExp);
+    if (item) openExpModal(item);
     return;
   }
   const tBtn = e.target.closest('[data-toggle-exp]');
@@ -1074,6 +1260,12 @@ $('expensesList').addEventListener('click', async (e) => {
 });
 
 $('incomesList').addEventListener('click', async (e) => {
+  const ed = e.target.closest('[data-edit-inc]');
+  if (ed) {
+    const item = (state.data?.incomes || []).find((x) => x.id === ed.dataset.editInc);
+    if (item) openIncModal(item);
+    return;
+  }
   const b = e.target.closest('[data-inc-id]');
   if (b) {
     b.disabled = true;
@@ -1132,7 +1324,7 @@ $('etfForm').addEventListener('submit', async (e) => {
 $('btnAddEtf').addEventListener('click', async () => {
   const ticker = prompt('Ticker Google Finance (ex: EPA:CW8, EPA:ESE, EPA:PUST) :');
   if (!ticker) return;
-  const name = prompt('Nom court de l\'ETF :', ticker) || ticker;
+  const name = prompt("Nom court de l'ETF :", ticker) || ticker;
   try {
     await apiPost({ action: 'add_etf', ticker: ticker.trim(), name: name.trim(), shares: 0, pru: 0 });
     showToast('✅ ETF ajouté avec cours live !', 'ok');

@@ -14,333 +14,422 @@
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <header class="app-header">
-    <div class="header-inner">
+  <div class="app-shell">
+    <!-- ===== SIDEBAR DESKTOP (STYLE MUSCU TRACKER STUDIO) ===== -->
+    <aside class="sidebar">
+      <div class="sidebar-top">
+        <div class="brand">
+          <img src="./icon-192.png" alt="Logo Finance" class="brand-logo">
+          <div>
+            <h1>Finance Tracker</h1>
+            <div class="brand-sub">Analytics Studio</div>
+          </div>
+        </div>
+
+        <button class="btn-emerald sidebar-cta" id="btnQuickExpense">+ Nouvelle dépense</button>
+
+        <div class="nav-label">Navigation</div>
+        <nav class="side-nav" id="navTabs">
+          <button class="nav-tab active" data-view="cockpit"><span class="nav-ico">🏠</span><span>Cockpit</span></button>
+          <button class="nav-tab" data-view="expenses"><span class="nav-ico">💸</span><span>Dépenses & Abos</span></button>
+          <button class="nav-tab" data-view="incomes"><span class="nav-ico">💰</span><span>Revenus & Aides</span></button>
+          <button class="nav-tab" data-view="patrimoine"><span class="nav-ico">📈</span><span>Livret A & PEA</span></button>
+          <button class="nav-tab" data-view="transfers"><span class="nav-ico">🔄</span><span>Virements</span></button>
+        </nav>
+      </div>
+
+      <div class="sidebar-foot">
+        <div class="sync-pill" id="syncBadge">● Connexion…</div>
+        <button class="side-util-btn" id="btnRefresh">🔄 Actualiser les données</button>
+        <button class="side-util-btn" id="btnExportCsv">📥 Exporter CSV</button>
+        <button class="side-util-btn" id="btnSettings">🔑 Code secret API</button>
+      </div>
+    </aside>
+
+    <!-- ===== HEADER MOBILE COMPACT ===== -->
+    <header class="mobile-header">
       <div class="brand">
         <img src="./icon-192.png" alt="Logo Finance" class="brand-logo">
         <div>
           <h1>Finance Tracker</h1>
-          <div class="brand-sub" id="syncBadge">Non connecté — clique sur ⚙️</div>
+          <div class="brand-sub" id="syncBadgeMobile">Connexion…</div>
         </div>
       </div>
       <div class="header-actions">
-        <button class="btn-emerald btn-sm" id="btnQuickExpense">+ Dépense</button>
-        <button class="icon-btn" id="btnRefresh" title="Actualiser">🔄</button>
-        <button class="icon-btn" id="btnSettings" title="Configuration API">⚙️</button>
+        <button class="btn-emerald btn-sm" id="btnQuickExpenseMob">+ Dépense</button>
+        <button class="icon-btn" id="btnRefreshMob" title="Actualiser">🔄</button>
+        <button class="icon-btn" id="btnSettingsMob" title="Code secret API">⚙️</button>
       </div>
-    </div>
+    </header>
 
-    <nav class="nav-tabs" id="navTabs">
-      <button class="nav-tab active" data-view="cockpit">🏠 Cockpit</button>
-      <button class="nav-tab" data-view="expenses">💸 Dépenses & Abos</button>
-      <button class="nav-tab" data-view="incomes">💰 Revenus & Aides</button>
-      <button class="nav-tab" data-view="patrimoine">📈 Livret A & PEA</button>
-      <button class="nav-tab" data-view="transfers">🔄 Virements</button>
-    </nav>
-  </header>
-
-  <main class="container">
-    <!-- ===== VUE 1 : COCKPIT ===== -->
-    <section id="view-cockpit" class="view active">
-      <div class="hero-grid">
-        <div class="hero-card hero-net">
-          <span class="hero-label">Patrimoine Net Total</span>
-          <strong class="hero-val" id="heroNet">—</strong>
-          <span class="hero-sub">Trésorerie + Livret A + PEA</span>
-        </div>
-        <div class="hero-card hero-cash">
-          <span class="hero-label">Trésorerie Réelle Disponible</span>
-          <strong class="hero-val" id="heroCash">—</strong>
-          <div class="split-row">
-            <span>SG : <b id="valSg">—</b></span>
-            <span>Bourso : <b id="valBourso">—</b></span>
+    <!-- ===== CONTENU PRINCIPAL ===== -->
+    <main class="main-stage">
+      <!-- ===== VUE 1 : COCKPIT ÉPURÉ (DONUT CENTRAL) ===== -->
+      <section id="view-cockpit" class="view active">
+        <div class="page-head">
+          <div>
+            <h2 class="page-title">Cockpit Financier</h2>
+            <p class="page-sub">Vue consolidée de tous tes fonds, liquidités et échéances</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn-secondary btn-sm" id="btnCockpitReconcile">⚖️ Recaler un solde</button>
+            <button class="btn-secondary btn-sm" id="btnCockpitIncome">+ Revenu</button>
           </div>
         </div>
-        <div class="hero-card hero-save">
-          <span class="hero-label">Épargne & PEA Consolidés</span>
-          <strong class="hero-val" id="heroSave">—</strong>
-          <div class="split-row">
-            <span>Livret A : <b id="valLivret">—</b></span>
-            <span>PEA : <b id="valPea">—</b></span>
+
+        <!-- ÉTAGE 1 : 3 KPI CARDS SYNCHRONISÉES AVEC LE DONUT -->
+        <div class="hero-grid">
+          <div class="hero-card hero-net" data-kpi-group="all">
+            <div class="hero-top">
+              <span class="hero-label">Patrimoine Net Total</span>
+              <span class="pill-badge ok" id="heroRatioPill">—</span>
+            </div>
+            <strong class="hero-val" id="heroNet">—</strong>
+            <div class="ratio-bar-track">
+              <div class="ratio-bar-save" id="heroSaveBar" style="width:50%"></div>
+            </div>
+            <div class="split-row">
+              <span>Épargne & PEA : <b id="heroSavePct">—</b></span>
+              <span>Liquide : <b id="heroCashPct">—</b></span>
+            </div>
+          </div>
+
+          <div class="hero-card hero-cash" data-kpi-group="liquid">
+            <div class="hero-top">
+              <span class="hero-label">Trésorerie Liquide</span>
+              <span class="pill-badge" id="heroCashShare">—</span>
+            </div>
+            <strong class="hero-val" id="heroCash">—</strong>
+            <div class="split-row">
+              <span>SG : <b id="valSg">—</b></span>
+              <span>Bourso : <b id="valBourso">—</b></span>
+            </div>
+            <div class="hero-foot-meta">
+              <span>Runway : <b id="statRunway">—</b></span>
+              <span>Reste mois : <b id="heroResteBudget">—</b></span>
+            </div>
+          </div>
+
+          <div class="hero-card hero-save" data-kpi-group="invest">
+            <div class="hero-top">
+              <span class="hero-label">Capital qui travaille</span>
+              <span class="pill-badge purple" id="heroSaveShare">—</span>
+            </div>
+            <strong class="hero-val" id="heroSave">—</strong>
+            <div class="split-row">
+              <span>Livret A : <b id="valLivret">—</b></span>
+              <span>PEA : <b id="valPea">—</b></span>
+            </div>
+            <div class="hero-foot-meta">
+              <span id="heroLivretProg">Objectif : —</span>
+              <span id="heroLivretInt">+0,00 €/an</span>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div class="panel-grid">
+        <!-- ÉTAGE 2 : LE GRAND DONUT CENTRAL PLEINE LARGEUR -->
+        <div class="panel donut-hub-panel">
+          <div class="panel-head">
+            <div>
+              <h2 id="donutHubTitle">🍩 Répartition de tous mes fonds</h2>
+              <p class="panel-sub" id="donutHubSub">Survole ou clique une tranche ou un compte pour inspecter sa part exacte</p>
+            </div>
+            <div class="seg-switch" id="donutModeSwitch">
+              <button type="button" class="seg-btn active" data-donut-mode="funds">🍩 Mes Fonds</button>
+              <button type="button" class="seg-btn" data-donut-mode="spending">📊 Dépenses du mois</button>
+            </div>
+          </div>
+
+          <div class="donut-hub-layout">
+            <div class="donut-big-wrap" id="fundsDonutWrap"></div>
+            <div class="donut-cards-col" id="fundsDonutLegend"></div>
+          </div>
+        </div>
+
+        <!-- ÉTAGE 3 : SOUS LE DONUT — BUDGET/ÉCHÉANCES + ACTIVITÉ RÉCENTE -->
+        <div class="panel-grid">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>🎯 Budget du mois (<span id="budgetCapLbl">100 €</span>)</h2>
+                <p class="panel-sub" id="statAbosTotal">Abos actifs : —/mois</p>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <span class="pill-badge" id="budgetResteBadge">Reste : —</span>
+                <button class="btn-secondary btn-sm" id="btnEditBudget" title="Modifier le plafond mensuel">✏️</button>
+              </div>
+            </div>
+
+            <div class="progress-track">
+              <div class="progress-fill" id="budgetBar" style="width:0%"></div>
+            </div>
+            <div class="stats-mini-grid" style="grid-template-columns:repeat(3,1fr);">
+              <div><span class="muted">Achats mois</span><b id="statAchats">—</b></div>
+              <div><span class="muted">Abos prélevés</span><b id="statAbosPaid">—</b></div>
+              <div><span class="muted">Abos à venir</span><b id="statAbosLeft">—</b></div>
+            </div>
+
+            <div class="mini-section-title" style="margin-top:16px;">Prochains prélèvements</div>
+            <div id="upcomingBillsList" class="mini-list"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>🧾 Activité récente</h2>
+                <p class="panel-sub">Dernières dépenses, abonnements prélevés, revenus et virements</p>
+              </div>
+              <button class="btn-secondary btn-sm" id="btnGoExpenses">Voir tout →</button>
+            </div>
+            <div id="recentTxList" class="mini-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== VUE 2 : DÉPENSES & ABONNEMENTS ===== -->
+      <section id="view-expenses" class="view">
+        <div class="page-head">
+          <div>
+            <h2 class="page-title">Dépenses & Abonnements</h2>
+            <p class="page-sub">Charges fixes, calendrier mensuel et journal groupé par jour</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn-secondary btn-sm" id="btnAddSub">+ Nouvel abo</button>
+            <button class="btn-emerald btn-sm" id="btnAddExpense2">+ Nouvelle dépense</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2>🔄 Abonnements & charges fixes</h2>
+            <span class="pill-badge" id="subsSummary">—</span>
+          </div>
+          <div id="subsList" class="subs-grid"></div>
+        </div>
+
         <div class="panel">
           <div class="panel-head">
             <div>
-              <h2>🍩 Répartition de tous mes fonds</h2>
-              <p class="panel-sub">Trésorerie, Livret A et PEA réunis (survole ou clique une part)</p>
+              <h2>📅 Calendrier des dépenses</h2>
+              <p class="panel-sub">Chaque case résume le jour (clique sur une date pour filtrer le journal)</p>
             </div>
-            <span class="pill-badge ok" id="donutRatioBadge">Épargne : —</span>
+            <div class="cal-nav">
+              <button class="btn-secondary btn-sm" id="calPrev" title="Mois précédent">◀</button>
+              <strong class="cal-month-lbl" id="calMonthLbl">—</strong>
+              <button class="btn-secondary btn-sm" id="calNext" title="Mois suivant">▶</button>
+              <button class="btn-secondary btn-sm" id="calToday">Aujourd'hui</button>
+            </div>
           </div>
-          <div class="donut-layout">
-            <div class="donut-svg-wrap" id="fundsDonutWrap"></div>
-            <div class="donut-legend" id="fundsDonutLegend"></div>
+
+          <div class="stats-mini-grid" style="margin-top:0;margin-bottom:12px;">
+            <div><span class="muted">Total décaissé</span><b id="calSumTotal">—</b></div>
+            <div><span class="muted">Achats variables</span><b id="calSumPurchases">—</b></div>
+            <div><span class="muted">🔄 Abos prélevés</span><b id="calSumSubs" style="color:#c4b5fd;">—</b></div>
+            <div><span class="muted">Plus gros jour</span><b id="calSumPeak">—</b></div>
+          </div>
+
+          <div class="cal-weekdays">
+            <span>Lun</span><span>Mar</span><span>Mer</span><span>Jeu</span><span>Ven</span><span>Sam</span><span>Dim</span>
+          </div>
+          <div id="calGrid" class="cal-grid"></div>
+
+          <div class="cal-legend">
+            <span><i class="cal-swatch s1"></i> &lt; 10 €</span>
+            <span><i class="cal-swatch s2"></i> 10–25 €</span>
+            <span><i class="cal-swatch s3"></i> &gt; 25 €</span>
+            <span><i class="cal-swatch s-sub"></i> 🔄 Abo prélevé</span>
+            <span><i class="cal-swatch s-sub-due"></i> ⏳ Abo à venir</span>
           </div>
         </div>
 
         <div class="panel">
           <div class="panel-head">
-            <h2>📅 Échéances & Activité récente</h2>
-            <span class="muted" id="nextBillSummary">Prochain prélèvement</span>
+            <div>
+              <h2>🧾 Journal des dépenses</h2>
+              <p class="panel-sub" id="journalSubLbl">Regroupé par jour</p>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <button class="btn-secondary btn-sm active-scope" id="scopeMonth">📅 Mois affiché</button>
+              <button class="btn-secondary btn-sm" id="scopeAll">🗂️ Tout</button>
+            </div>
           </div>
-          <div class="mini-section-title">Prochains prélèvements</div>
-          <div id="upcomingBillsList" class="mini-list"></div>
-          <div class="mini-section-title" style="margin-top:12px;">Dernières dépenses</div>
-          <div id="recentTxList" class="mini-list"></div>
-        </div>
-      </div>
 
-      <div class="panel-grid">
+          <div id="selectedDayBanner" class="day-banner hidden">
+            <span id="selectedDayText"></span>
+            <div style="display:flex;gap:6px;">
+              <button class="btn-emerald btn-sm" id="btnAddForDay">+ Ajouter ce jour</button>
+              <button class="btn-secondary btn-sm" id="btnClearDay">✕ Tout le mois</button>
+            </div>
+          </div>
+
+          <div class="filter-row">
+            <input type="search" id="expSearch" name="finance_exp_q" class="input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" readonly onfocus="this.removeAttribute('readonly')" placeholder="Filtrer par libellé, catégorie, compte...">
+            <select id="expFilterAccount" class="input select-sm">
+              <option value="ALL">Tous comptes</option>
+              <option value="BoursoBank">BoursoBank</option>
+              <option value="SG **** 3234">SG **** 3234</option>
+            </select>
+            <select id="expFilterStatus" class="input select-sm">
+              <option value="ALL">Tout (Achats + Abos)</option>
+              <option value="CONFIRMED">Achats confirmés</option>
+              <option value="SUBS">🔄 Abos prélevés</option>
+              <option value="SIM">🧪 Simulations</option>
+            </select>
+          </div>
+          <div id="expensesList" class="tx-list"></div>
+        </div>
+      </section>
+
+      <!-- ===== VUE 3 : REVENUS & AIDES ===== -->
+      <section id="view-incomes" class="view">
+        <div class="page-head">
+          <div>
+            <h2 class="page-title">Revenus & Aides</h2>
+            <p class="page-sub">Sécurité anti-faux solde : seul le statut « 🟢 Encaissé » augmente ta trésorerie réelle</p>
+          </div>
+          <button class="btn-emerald btn-sm" id="btnAddIncome">+ Nouveau revenu</button>
+        </div>
+
+        <div class="panel">
+          <div id="incomesList" class="tx-list"></div>
+        </div>
+      </section>
+
+      <!-- ===== VUE 4 : PATRIMOINE & PEA ===== -->
+      <section id="view-patrimoine" class="view">
+        <div class="page-head">
+          <div>
+            <h2 class="page-title">Livret A & PEA</h2>
+            <p class="page-sub">Suivi épargne, ETF cours live Euronext et projection d'intérêts composés</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn-secondary btn-sm" id="btnEditLivretGoal">✏️ Objectif Livret A</button>
+            <button class="btn-primary btn-sm" id="btnAddEtf">+ Ajouter un ETF</button>
+          </div>
+        </div>
+
         <div class="panel">
           <div class="panel-head">
-            <h2>🎯 Budget Mensuel (<span id="budgetCapLbl">100 €</span>)</h2>
-            <div style="display:flex;gap:6px;align-items:center;">
-              <span class="pill-badge" id="budgetResteBadge">Reste : —</span>
-              <button class="btn-secondary btn-sm" id="btnEditBudget" title="Modifier le plafond mensuel">✏️</button>
+            <h2>🏦 Livret A — Société Générale (1,7 % net)</h2>
+            <span class="pill-badge ok" id="livretPct">0 %</span>
+          </div>
+          <div class="livret-row">
+            <div>
+              <strong class="big-num" id="livretBal">—</strong>
+              <span class="muted">sur <b id="livretGoal">—</b></span>
             </div>
           </div>
           <div class="progress-track">
-            <div class="progress-fill" id="budgetBar" style="width:0%"></div>
+            <div class="progress-fill emerald" id="livretBar" style="width:0%"></div>
           </div>
-          <div class="stats-mini-grid">
-            <div><span class="muted">Achats mois</span><b id="statAchats">—</b></div>
-            <div><span class="muted">Abos prélevés</span><b id="statAbosPaid">—</b></div>
-            <div><span class="muted">Abos restants</span><b id="statAbosLeft">—</b></div>
-            <div><span class="muted">Runway cash</span><b id="statRunway">—</b></div>
+          <div class="muted" id="livretInterest" style="margin-top:8px;font-size:12.5px;">Intérêts estimés / an : —</div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>📈 Portefeuille PEA BoursoBank (Cours Live)</h2>
+              <p class="panel-sub">Espèces PEA : <b id="peaCashVal">—</b> • Total PEA : <b id="peaTotalVal">—</b> • Plus-value : <b id="peaPnlVal">—</b></p>
+            </div>
+          </div>
+          <div id="etfGrid" class="etf-grid"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2>🚀 Simulateur Intérêts Composés</h2>
+            <select id="simStrategy" class="input select-sm">
+              <option value="mix">Mix 70% MSCI World / 30% Nasdaq (~9,8%/an)</option>
+              <option value="world">100% MSCI World — WPEA (~8%/an)</option>
+              <option value="sp500">100% S&P 500 — ESE (~10%/an)</option>
+              <option value="nasdaq">100% Nasdaq-100 — PUST (~14%/an)</option>
+              <option value="livret">100% Livret A (1,7%/an — plafond 22 950 €)</option>
+            </select>
+          </div>
+          <div class="sim-controls">
+            <div>
+              <label class="field-label">Apport mensuel : <b id="simMonthlyLbl">300 € / mois</b></label>
+              <input type="range" id="simMonthly" min="50" max="1500" step="25" value="300">
+            </div>
+            <div>
+              <label class="field-label">Horizon : <b id="simYearsLbl">15 ans</b></label>
+              <input type="range" id="simYears" min="3" max="30" step="1" value="15">
+            </div>
+          </div>
+          <div class="sim-kpis">
+            <div><span class="muted">Capital versé</span><strong id="simInvested">—</strong></div>
+            <div><span class="muted">Gains composés</span><strong class="txt-emerald" id="simGains">—</strong></div>
+            <div><span class="muted">Valeur finale</span><strong class="txt-blue" id="simFinal">—</strong></div>
+          </div>
+          <div id="simChart" class="sim-chart"></div>
+        </div>
+      </section>
+
+      <!-- ===== VUE 5 : VIREMENTS INTERNES ===== -->
+      <section id="view-transfers" class="view">
+        <div class="page-head">
+          <div>
+            <h2 class="page-title">Virements Internes</h2>
+            <p class="page-sub">Transferts entre tes comptes avec contrôle automatique des seuils minimums</p>
           </div>
         </div>
 
         <div class="panel">
           <div class="panel-head">
-            <h2>📊 Dépenses par catégorie</h2>
-            <span class="muted" id="statAbosTotal">Abos : —/mois</span>
+            <h2>🔄 Nouveau virement interne (sans impact budget)</h2>
           </div>
-          <div id="categoryBars" class="cat-bars">
-            <div class="empty-mini">Connecte ton API (⚙️) pour charger tes données.</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head">
-          <h2>⚡ Actions rapides</h2>
-        </div>
-        <div class="quick-actions">
-          <button class="btn-primary" id="qaExpense">+ Ajouter une dépense</button>
-          <button class="btn-emerald" id="qaIncome">+ Enregistrer un revenu / aide</button>
-          <button class="btn-secondary" id="qaTransfer">🔄 Virement interne</button>
-          <button class="btn-secondary" id="qaReconcile">⚖️ Recaler un solde réel</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- ===== VUE 2 : DÉPENSES & ABONNEMENTS ===== -->
-    <section id="view-expenses" class="view">
-      <div class="panel">
-        <div class="panel-head">
-          <h2>🔄 Abonnements & charges fixes</h2>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <span class="pill-badge" id="subsSummary">—</span>
-            <button class="btn-primary btn-sm" id="btnAddSub">+ Nouvel abo</button>
-          </div>
-        </div>
-        <div id="subsList" class="subs-grid"></div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head">
-          <div>
-            <h2>📅 Calendrier des dépenses</h2>
-            <p class="panel-sub">Chaque case résume le total du jour (clique sur une date pour filtrer le journal sans surcharge)</p>
-          </div>
-          <div class="cal-nav">
-            <button class="btn-secondary btn-sm" id="calPrev" title="Mois précédent">◀</button>
-            <strong class="cal-month-lbl" id="calMonthLbl">—</strong>
-            <button class="btn-secondary btn-sm" id="calNext" title="Mois suivant">▶</button>
-            <button class="btn-secondary btn-sm" id="calToday">Aujourd'hui</button>
-          </div>
-        </div>
-
-        <div class="stats-mini-grid" style="margin-top:0;margin-bottom:12px;">
-          <div><span class="muted">Total décaissé</span><b id="calSumTotal">—</b></div>
-          <div><span class="muted">Achats variables</span><b id="calSumPurchases">—</b></div>
-          <div><span class="muted">🔄 Abos prélevés</span><b id="calSumSubs" style="color:#c4b5fd;">—</b></div>
-          <div><span class="muted">Plus gros jour</span><b id="calSumPeak">—</b></div>
-        </div>
-
-        <div class="cal-weekdays">
-          <span>Lun</span><span>Mar</span><span>Mer</span><span>Jeu</span><span>Ven</span><span>Sam</span><span>Dim</span>
-        </div>
-        <div id="calGrid" class="cal-grid"></div>
-
-        <div class="cal-legend">
-          <span><i class="cal-swatch s1"></i> &lt; 10 €</span>
-          <span><i class="cal-swatch s2"></i> 10–25 €</span>
-          <span><i class="cal-swatch s3"></i> &gt; 25 €</span>
-          <span><i class="cal-swatch s-sub"></i> 🔄 Abo prélevé</span>
-          <span><i class="cal-swatch s-sub-due"></i> ⏳ Abo à venir</span>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head">
-          <div>
-            <h2>🧾 Journal des dépenses</h2>
-            <p class="panel-sub" id="journalSubLbl">Regroupé par jour</p>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-            <button class="btn-secondary btn-sm active-scope" id="scopeMonth">📅 Mois affiché</button>
-            <button class="btn-secondary btn-sm" id="scopeAll">🗂️ Tout</button>
-            <button class="btn-primary btn-sm" id="btnAddExpense2">+ Nouvelle</button>
-          </div>
-        </div>
-
-        <div id="selectedDayBanner" class="day-banner hidden">
-          <span id="selectedDayText"></span>
-          <div style="display:flex;gap:6px;">
-            <button class="btn-emerald btn-sm" id="btnAddForDay">+ Ajouter ce jour</button>
-            <button class="btn-secondary btn-sm" id="btnClearDay">✕ Tout le mois</button>
-          </div>
-        </div>
-
-        <div class="filter-row">
-          <input type="search" id="expSearch" name="finance_exp_q" class="input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" readonly onfocus="this.removeAttribute('readonly')" placeholder="Filtrer par libellé, catégorie, compte...">
-          <select id="expFilterStatus" class="input select-sm">
-            <option value="ALL">Tout (Achats + Abos)</option>
-            <option value="CONFIRMED">Achats confirmés</option>
-            <option value="SUBS">🔄 Abos prélevés</option>
-            <option value="SIM">🧪 Simulations</option>
-          </select>
-        </div>
-        <div id="expensesList" class="tx-list"></div>
-      </div>
-    </section>
-
-    <!-- ===== VUE 3 : REVENUS & AIDES ===== -->
-    <section id="view-incomes" class="view">
-      <div class="panel">
-        <div class="panel-head">
-          <div>
-            <h2>💰 Revenus, Intérim, CEJ & Extras</h2>
-            <p class="panel-sub">Sécurité anti-faux solde : seul le statut « 🟢 Encaissé » augmente ta trésorerie réelle.</p>
-          </div>
-          <button class="btn-emerald btn-sm" id="btnAddIncome">+ Ajouter</button>
-        </div>
-        <div id="incomesList" class="tx-list"></div>
-      </div>
-    </section>
-
-    <!-- ===== VUE 4 : PATRIMOINE & PEA ===== -->
-    <section id="view-patrimoine" class="view">
-      <div class="panel">
-        <div class="panel-head">
-          <h2>🏦 Livret A — Société Générale (1,7 % net)</h2>
-          <button class="btn-secondary btn-sm" id="btnEditLivretGoal">✏️ Objectif</button>
-        </div>
-        <div class="livret-row">
-          <div>
-            <strong class="big-num" id="livretBal">—</strong>
-            <span class="muted">sur <b id="livretGoal">—</b></span>
-          </div>
-          <span class="pill-badge ok" id="livretPct">0 %</span>
-        </div>
-        <div class="progress-track">
-          <div class="progress-fill emerald" id="livretBar" style="width:0%"></div>
-        </div>
-        <div class="muted" id="livretInterest" style="margin-top:8px;font-size:12.5px;">Intérêts estimés / an : —</div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head">
-          <div>
-            <h2>📈 Portefeuille PEA BoursoBank (Cours Live)</h2>
-            <p class="panel-sub">Espèces PEA : <b id="peaCashVal">—</b> • Total PEA : <b id="peaTotalVal">—</b> • Plus-value : <b id="peaPnlVal">—</b></p>
-          </div>
-          <button class="btn-secondary btn-sm" id="btnAddEtf">+ ETF</button>
-        </div>
-        <div id="etfGrid" class="etf-grid"></div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head">
-          <h2>🚀 Simulateur Intérêts Composés (Objectif Patrimoine)</h2>
-          <select id="simStrategy" class="input select-sm">
-            <option value="mix">Mix 70% MSCI World / 30% Nasdaq (~9,8%/an)</option>
-            <option value="world">100% MSCI World — WPEA (~8%/an)</option>
-            <option value="sp500">100% S&P 500 — ESE (~10%/an)</option>
-            <option value="nasdaq">100% Nasdaq-100 — PUST (~14%/an)</option>
-            <option value="livret">100% Livret A (1,7%/an — plafond 22 950 €)</option>
-          </select>
-        </div>
-        <div class="sim-controls">
-          <div>
-            <label class="field-label">Apport mensuel : <b id="simMonthlyLbl">300 € / mois</b></label>
-            <input type="range" id="simMonthly" min="50" max="1500" step="25" value="300">
-          </div>
-          <div>
-            <label class="field-label">Horizon : <b id="simYearsLbl">15 ans</b></label>
-            <input type="range" id="simYears" min="3" max="30" step="1" value="15">
-          </div>
-        </div>
-        <div class="sim-kpis">
-          <div><span class="muted">Capital versé</span><strong id="simInvested">—</strong></div>
-          <div><span class="muted">Gains composés</span><strong class="txt-emerald" id="simGains">—</strong></div>
-          <div><span class="muted">Valeur finale</span><strong class="txt-blue" id="simFinal">—</strong></div>
-        </div>
-        <div id="simChart" class="sim-chart"></div>
-      </div>
-    </section>
-
-    <!-- ===== VUE 5 : VIREMENTS INTERNES ===== -->
-    <section id="view-transfers" class="view">
-      <div class="panel">
-        <div class="panel-head">
-          <h2>🔄 Nouveau virement interne (sans impact budget)</h2>
-        </div>
-        <form id="transferForm" class="transfer-form">
-          <div class="form-row">
-            <div>
-              <label class="field-label">Compte source</label>
-              <select id="trFrom" class="input"></select>
+          <form id="transferForm" class="transfer-form">
+            <div class="form-row">
+              <div>
+                <label class="field-label">Compte source</label>
+                <select id="trFrom" class="input"></select>
+              </div>
+              <div>
+                <label class="field-label">Compte destination</label>
+                <select id="trTo" class="input"></select>
+              </div>
             </div>
-            <div>
-              <label class="field-label">Compte destination</label>
-              <select id="trTo" class="input"></select>
+            <div class="form-row">
+              <div>
+                <label class="field-label">Montant (€)</label>
+                <input type="number" step="0.01" min="0.01" id="trAmount" class="input" placeholder="10.00" required>
+              </div>
+              <div>
+                <label class="field-label">Motif</label>
+                <input type="text" id="trNote" class="input" placeholder="Épargne Livret A, DCA PEA..." value="Virement interne">
+              </div>
             </div>
-          </div>
-          <div class="form-row">
-            <div>
-              <label class="field-label">Montant (€)</label>
-              <input type="number" step="0.01" min="0.01" id="trAmount" class="input" placeholder="10.00" required>
-            </div>
-            <div>
-              <label class="field-label">Motif</label>
-              <input type="text" id="trNote" class="input" placeholder="Épargne Livret A, DCA PEA..." value="Virement interne">
-            </div>
-          </div>
-          <div class="sim-preview" id="trPreview">Choisis les comptes et un montant pour simuler les soldes.</div>
-          <button type="submit" class="btn-emerald" id="btnSubmitTransfer">✅ Valider le virement</button>
-        </form>
-      </div>
+            <div class="sim-preview" id="trPreview">Choisis les comptes et un montant pour simuler les soldes.</div>
+            <button type="submit" class="btn-emerald" id="btnSubmitTransfer">✅ Valider le virement</button>
+          </form>
+        </div>
 
-      <div class="panel">
-        <div class="panel-head"><h2>📜 Historique des virements</h2></div>
-        <div id="transfersList" class="tx-list"></div>
-      </div>
-    </section>
-  </main>
+        <div class="panel">
+          <div class="panel-head"><h2>📜 Historique des virements</h2></div>
+          <div id="transfersList" class="tx-list"></div>
+        </div>
+      </section>
+    </main>
 
-  <!-- ===== MODAL NOUVELLE DÉPENSE ===== -->
+    <!-- ===== BARRE MOBILE BASSE ===== -->
+    <nav class="mobile-nav" id="mobileNavTabs">
+      <button class="nav-tab active" data-view="cockpit"><span>🏠</span><small>Cockpit</small></button>
+      <button class="nav-tab" data-view="expenses"><span>💸</span><small>Dépenses</small></button>
+      <button class="nav-tab" data-view="incomes"><span>💰</span><small>Revenus</small></button>
+      <button class="nav-tab" data-view="patrimoine"><span>📈</span><small>PEA</small></button>
+      <button class="nav-tab" data-view="transfers"><span>🔄</span><small>Virements</small></button>
+    </nav>
+  </div>
+
+  <!-- ===== MODAL DÉPENSE (AJOUT / ÉDITION) ===== -->
   <div class="modal-backdrop hidden" id="expenseModal">
     <div class="modal">
       <div class="modal-head">
-        <h2>💸 Nouvelle dépense</h2>
+        <h2 id="expModalTitle">💸 Nouvelle dépense</h2>
         <button class="close-btn" data-close="expenseModal">✕</button>
       </div>
       <form id="expenseForm" class="modal-body">
+        <input type="hidden" id="expEditId">
         <div class="form-row">
           <div>
             <label class="field-label">Date</label>
@@ -386,14 +475,15 @@
     </div>
   </div>
 
-  <!-- ===== MODAL NOUVEAU REVENU ===== -->
+  <!-- ===== MODAL REVENU (AJOUT / ÉDITION) ===== -->
   <div class="modal-backdrop hidden" id="incomeModal">
     <div class="modal">
       <div class="modal-head">
-        <h2>💰 Nouveau revenu / aide</h2>
+        <h2 id="incModalTitle">💰 Nouveau revenu / aide</h2>
         <button class="close-btn" data-close="incomeModal">✕</button>
       </div>
       <form id="incomeForm" class="modal-body">
+        <input type="hidden" id="incEditId">
         <div class="form-row">
           <div>
             <label class="field-label">Type</label>
@@ -426,9 +516,9 @@
           <div>
             <label class="field-label">Statut</label>
             <select id="incStatus" class="input">
-              <option value="🟢 Encaissé (Sur Compte)">🟢 Encaissé (Sur Compte)</option>
-              <option value="⏳ En attente">⏳ En attente (Pipeline)</option>
-              <option value="📝 Dossier à valider">📝 Dossier à valider</option>
+              <option value="Encaissé">🟢 Encaissé (Sur Compte)</option>
+              <option value="En attente">⏳ En attente (Pipeline)</option>
+              <option value="Dossier à valider">📝 Dossier à valider</option>
             </select>
           </div>
           <div>
@@ -444,14 +534,15 @@
     </div>
   </div>
 
-  <!-- ===== MODAL NOUVEL ABONNEMENT ===== -->
+  <!-- ===== MODAL ABONNEMENT (AJOUT / ÉDITION) ===== -->
   <div class="modal-backdrop hidden" id="subModal">
     <div class="modal">
       <div class="modal-head">
-        <h2>🔄 Nouvel abonnement</h2>
+        <h2 id="subModalTitle">🔄 Nouvel abonnement</h2>
         <button class="close-btn" data-close="subModal">✕</button>
       </div>
       <form id="subForm" class="modal-body">
+        <input type="hidden" id="subEditId">
         <label class="field-label">Nom du service *</label>
         <input type="text" id="subName" class="input" required placeholder="Ex: Club de Boxe, Spotify, iCloud...">
         <div class="form-row">
@@ -484,7 +575,7 @@
         <input type="text" id="subCategory" class="input" value="Services & Abonnements">
         <div class="modal-foot" style="padding:12px 0 0;border:0;">
           <button type="button" class="btn-secondary" data-close="subModal">Annuler</button>
-          <button type="submit" class="btn-emerald" id="btnSaveSub">Ajouter</button>
+          <button type="submit" class="btn-emerald" id="btnSaveSub">Enregistrer</button>
         </div>
       </form>
     </div>
