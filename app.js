@@ -1260,13 +1260,13 @@ $('navTabs').addEventListener('click', (e) => { const b = e.target.closest('.nav
 $('mobileNavTabs').addEventListener('click', (e) => { const b = e.target.closest('.nav-tab'); if (b) switchView(b.dataset.view); });
 $('expSubTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-exp-sub]'); if (b) switchExpSub(b.dataset.expSub); });
 
-$('btnQuickExpense').addEventListener('click', () => openExpModal());
-$('btnQuickExpenseMob').addEventListener('click', () => openExpModal());
-$('btnAddExpense2').addEventListener('click', () => openExpModal(state.selectedDay));
-$('btnCockpitIncome').addEventListener('click', () => openIncModal());
-$('btnAddIncome').addEventListener('click', () => openIncModal());
+$('btnQuickOp').addEventListener('click', () => openModal('quickOpModal'));
+$('btnQuickOpMob').addEventListener('click', () => openModal('quickOpModal'));
+$('chooseExp').addEventListener('click', () => { closeModal('quickOpModal'); openExpModal(state.selectedDay); });
+$('chooseInc').addEventListener('click', () => { closeModal('quickOpModal'); openIncModal(state.selectedDay); });
+$('chooseSub').addEventListener('click', () => { closeModal('quickOpModal'); openSubModal(); });
+
 $('btnCockpitReconcile').addEventListener('click', () => openReconcileModal());
-$('btnAddSub').addEventListener('click', () => openSubModal());
 $('btnAddSub2').addEventListener('click', () => openSubModal());
 $('btnGoExpenses').addEventListener('click', () => { switchView('expenses'); switchExpSub('journal'); });
 $('btnGoSubs').addEventListener('click', () => { switchView('expenses'); switchExpSub('subs'); });

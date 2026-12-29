@@ -26,7 +26,7 @@
           </div>
         </div>
 
-        <button class="btn-emerald sidebar-cta" id="btnQuickExpense">+ Nouvelle dépense</button>
+        <button class="btn-emerald sidebar-cta" id="btnQuickOp">+ Nouvelle opération</button>
 
         <div class="nav-label">Navigation</div>
         <nav class="side-nav" id="navTabs">
@@ -55,7 +55,7 @@
         </div>
       </div>
       <div class="header-actions">
-        <button class="btn-emerald btn-sm" id="btnQuickExpenseMob">+ Dépense</button>
+        <button class="btn-emerald btn-sm" id="btnQuickOpMob">+ Ajouter</button>
         <button class="icon-btn" id="btnRefreshMob" title="Actualiser">🔄</button>
         <button class="icon-btn" id="btnSettingsMob" title="Code secret API">⚙️</button>
       </div>
@@ -72,7 +72,6 @@
           </div>
           <div class="page-actions">
             <button class="btn-secondary btn-sm" id="btnCockpitReconcile">⚖️ Recaler un solde</button>
-            <button class="btn-secondary btn-sm" id="btnCockpitIncome">+ Revenu</button>
           </div>
         </div>
 
@@ -188,11 +187,6 @@
           <div>
             <h2 class="page-title">Flux & Opérations</h2>
             <p class="page-sub">Revenus, dépenses, calendrier mensuel et charges fixes réunis au même endroit</p>
-          </div>
-          <div class="page-actions">
-            <button class="btn-secondary btn-sm" id="btnAddSub">+ Nouvel abo</button>
-            <button class="btn-emerald btn-sm" id="btnAddIncome">+ Revenu</button>
-            <button class="btn-primary btn-sm" id="btnAddExpense2">+ Dépense</button>
           </div>
         </div>
 
@@ -462,6 +456,39 @@
       <button class="nav-tab" data-view="patrimoine"><span>📈</span><small>PEA</small></button>
       <button class="nav-tab" data-view="transfers"><span>🔄</span><small>Virements</small></button>
     </nav>
+  </div>
+
+  <!-- ===== MODAL CHOIX RAPIDE : NOUVELLE OPÉRATION ===== -->
+  <div class="modal-backdrop hidden" id="quickOpModal">
+    <div class="modal" style="max-width:440px;">
+      <div class="modal-head">
+        <h2>➕ Nouvelle opération</h2>
+        <button class="close-btn" data-close="quickOpModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <button type="button" class="quick-op-choice op-exp" id="chooseExp">
+          <span class="qop-ico">💸</span>
+          <div>
+            <strong>Dépense</strong>
+            <div class="muted">Achat, resto, courses, sortie…</div>
+          </div>
+        </button>
+        <button type="button" class="quick-op-choice op-inc" id="chooseInc">
+          <span class="qop-ico">💰</span>
+          <div>
+            <strong>Revenu / Aide</strong>
+            <div class="muted">Salaire, intérim, CEJ, cadeau…</div>
+          </div>
+        </button>
+        <button type="button" class="quick-op-choice op-sub" id="chooseSub">
+          <span class="qop-ico">🔄</span>
+          <div>
+            <strong>Abonnement</strong>
+            <div class="muted">Charge fixe mensuelle, 28 jours ou annuelle</div>
+          </div>
+        </button>
+      </div>
+    </div>
   </div>
 
   <!-- ===== MODAL DÉPENSE (AJOUT / ÉDITION) ===== -->
