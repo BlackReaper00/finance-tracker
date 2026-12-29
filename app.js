@@ -166,11 +166,12 @@ function renderGrandDonut() {
 
     const peaCash = Number(pat.peaCash || 0);
     const peaTitles = Math.max(0, Number(pat.peaTotal || 0) - peaCash);
-    // Matrice 2×2 cohérente :
-    // Ligne 1 (Comptes Courants / Liquide) : Société Générale | BoursoBank
-    // Ligne 2 (Épargne & Invest / Capital) : Livret A         | PEA
+    // Matrice 2×2 harmonique :
+    // Ligne 1 (Liquide : Cyan Glacier #06b6d4 + Bleu Électrique #3b82f6) -> Gradient Cyan→Bleu
+    // Ligne 2 (Capital : Émeraude #10b981 + Violet Indigo #8b5cf6)       -> Gradient Émeraude→Violet
+    // Global (4 fonds réunis)                                            -> Prisme 4 couleurs
     slices = [
-      { id: 'SG', group: 'liquid', name: 'Société Générale', sub: 'Compte Courant • **** 3234', value: Math.max(0, Number(k.sgSolde || 0)), color: '#f59e0b', accId: 'SG' },
+      { id: 'SG', group: 'liquid', name: 'Société Générale', sub: 'Compte Courant • **** 3234', value: Math.max(0, Number(k.sgSolde || 0)), color: '#06b6d4', accId: 'SG' },
       { id: 'BOURSO', group: 'liquid', name: 'Boursorama', sub: 'Compte Courant • Principal', value: Math.max(0, Number(k.boursoSolde || 0)), color: '#3b82f6', accId: 'BOURSO' },
       { id: 'LIVRET_A', group: 'invest', name: 'Livret A', sub: 'Société Générale • 1,7 % net', value: Math.max(0, Number(k.livretASolde || 0)), color: '#10b981', accId: 'LIVRET_A' },
       peaTitles > 0
@@ -178,7 +179,7 @@ function renderGrandDonut() {
         : { id: 'PEA', group: 'invest', name: 'PEA', sub: 'Boursorama • Bourse & ETF', value: Math.max(0, Number(k.peaSolde || 0)), color: '#8b5cf6', accId: 'PEA' }
     ];
     if (peaTitles > 0) {
-      slices.push({ id: 'PEA_ETF', group: 'invest', name: 'PEA — Titres ETF', sub: 'Boursorama • Cours live', value: peaTitles, color: '#ec4899', accId: null });
+      slices.push({ id: 'PEA_ETF', group: 'invest', name: 'PEA — Titres ETF', sub: 'Boursorama • Cours live', value: peaTitles, color: '#a855f7', accId: null });
     }
   } else {
     const now = new Date();
@@ -240,10 +241,48 @@ function renderGrandDonut() {
     return seg;
   }).join('');
 
+  // Arcs de fusion continus (affichés uniquement au survol d'un des 3 KPIs du haut)
+  let fuseHtml = '';
+  if (mode === 'funds') {
+    const liqVal = slices.filter((x) => x.group === 'liquid').reduce((a, b) => a + b.value, 0);
+    const invVal = slices.filter((x) => x.group === 'invest').reduce((a, b) => a + b.value, 0);
+    const liqLen = (liqVal / total) * C;
+    const invLen = (invVal / total) * C;
+    const liqDraw = invVal > 0 ? Math.max(3, liqLen - gap) : C;
+    const invDraw = liqVal > 0 ? Math.max(3, invLen - gap) : C;
+
+    fuseHtml = `
+      <circle class="donut-fuse" data-fuse="all" cx="134" cy="134" r="${r}" fill="none"
+        stroke="url(#gradGlobal)" stroke-width="35" stroke-dasharray="${C.toFixed(2)} 0" transform="rotate(-90 134 134)"/>
+      ${liqVal > 0 ? `<circle class="donut-fuse" data-fuse="liquid" cx="134" cy="134" r="${r}" fill="none"
+        stroke="url(#gradLiquid)" stroke-width="35" stroke-dasharray="${liqDraw.toFixed(2)} ${(C - liqDraw).toFixed(2)}"
+        stroke-dashoffset="0" transform="rotate(-90 134 134)"/>` : ''}
+      ${invVal > 0 ? `<circle class="donut-fuse" data-fuse="invest" cx="134" cy="134" r="${r}" fill="none"
+        stroke="url(#gradInvest)" stroke-width="35" stroke-dasharray="${invDraw.toFixed(2)} ${(C - invDraw).toFixed(2)}"
+        stroke-dashoffset="${(-liqLen).toFixed(2)}" transform="rotate(-90 134 134)"/>` : ''}`;
+  }
+
   wrap.innerHTML = `
     <svg class="donut-svg" viewBox="0 0 268 268" aria-label="${esc(centerTitle)}">
+      <defs>
+        <linearGradient id="gradLiquid" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#06b6d4"/>
+          <stop offset="100%" stop-color="#3b82f6"/>
+        </linearGradient>
+        <linearGradient id="gradInvest" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#10b981"/>
+          <stop offset="100%" stop-color="#8b5cf6"/>
+        </linearGradient>
+        <linearGradient id="gradGlobal" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#06b6d4"/>
+          <stop offset="35%" stop-color="#3b82f6"/>
+          <stop offset="70%" stop-color="#10b981"/>
+          <stop offset="100%" stop-color="#8b5cf6"/>
+        </linearGradient>
+      </defs>
       <circle cx="134" cy="134" r="${r}" fill="none" stroke="rgba(148,163,184,0.1)" stroke-width="30"/>
       ${paths}
+      ${fuseHtml}
     </svg>
     <div class="donut-center">
       <span class="donut-center-lbl" id="donutCenterLbl">${esc(centerTitle)}</span>
@@ -276,34 +315,65 @@ function renderGrandDonut() {
   }).join('');
 
   const setFocus = (id, groupFilter = null) => {
-    wrap.querySelectorAll('.donut-seg').forEach((el) => {
-      const match = groupFilter ? (el.dataset.group === groupFilter) : (el.dataset.slice === id);
-      const hasAny = Boolean(id || groupFilter);
-      el.classList.toggle('dim', hasAny && !match);
-      el.setAttribute('stroke-width', match ? '36' : '30');
+    const valEl = $('donutCenterVal');
+    const pctEl = $('donutCenterPct');
+    valEl.className = 'donut-center-val';
+    pctEl.style.color = '#34d399';
+
+    // Réinitialiser les arcs fusionnés
+    wrap.querySelectorAll('.donut-fuse').forEach((el) => {
+      el.classList.toggle('active', Boolean(groupFilter) && el.dataset.fuse === groupFilter);
     });
+
+    wrap.querySelectorAll('.donut-seg').forEach((el) => {
+      if (groupFilter === 'all') {
+        el.classList.add('hidden-seg');
+        el.classList.remove('dim');
+        el.setAttribute('stroke-width', '30');
+      } else if (groupFilter) {
+        const match = el.dataset.group === groupFilter;
+        el.classList.toggle('hidden-seg', match);
+        el.classList.toggle('dim', !match);
+        el.setAttribute('stroke-width', '30');
+      } else {
+        el.classList.remove('hidden-seg');
+        const match = el.dataset.slice === id;
+        el.classList.toggle('dim', Boolean(id) && !match);
+        el.setAttribute('stroke-width', match ? '36' : '30');
+      }
+    });
+
     legend.querySelectorAll('.fund-card').forEach((el) => {
-      const match = groupFilter ? (el.dataset.group === groupFilter) : (el.dataset.slice === id);
+      const match = groupFilter === 'all' ? true : (groupFilter ? el.dataset.group === groupFilter : el.dataset.slice === id);
       el.classList.toggle('active', Boolean(id || groupFilter) && match);
     });
 
-    if (groupFilter) {
+    if (groupFilter === 'all') {
+      $('donutCenterLbl').textContent = 'Patrimoine Net Total';
+      valEl.textContent = eur(total);
+      valEl.classList.add('grad-all');
+      pctEl.textContent = '100 % réunis';
+      pctEl.style.color = '#7dd3fc';
+    } else if (groupFilter) {
       const matched = slices.filter((x) => x.group === groupFilter);
       const sum = matched.reduce((a, b) => a + b.value, 0);
       $('donutCenterLbl').textContent = groupFilter === 'liquid' ? 'Trésorerie Liquide' : 'Capital qui travaille';
-      $('donutCenterVal').textContent = eur(sum);
-      $('donutCenterPct').textContent = `${((sum / total) * 100).toFixed(1)} %`;
+      valEl.textContent = eur(sum);
+      valEl.classList.add(groupFilter === 'liquid' ? 'grad-liquid' : 'grad-invest');
+      pctEl.textContent = `${((sum / total) * 100).toFixed(1)} %`;
+      pctEl.style.color = groupFilter === 'liquid' ? '#38bdf8' : '#a78bfa';
     } else if (id) {
       const s = slices.find((x) => x.id === id);
       if (s) {
         $('donutCenterLbl').textContent = s.name;
-        $('donutCenterVal').textContent = eur(s.value);
-        $('donutCenterPct').textContent = `${((s.value / total) * 100).toFixed(1)} %`;
+        valEl.textContent = eur(s.value);
+        pctEl.textContent = `${((s.value / total) * 100).toFixed(1)} %`;
+        pctEl.style.color = s.color;
       }
     } else {
       $('donutCenterLbl').textContent = centerTitle;
-      $('donutCenterVal').textContent = eur(total);
-      $('donutCenterPct').textContent = '100 %';
+      valEl.textContent = eur(total);
+      pctEl.textContent = '100 %';
     }
   };
 
@@ -1040,12 +1110,11 @@ $('btnRefreshMob').addEventListener('click', () => loadAll(false));
 $('btnSettings').addEventListener('click', openSettings);
 $('btnSettingsMob').addEventListener('click', openSettings);
 
-// Synchronisation survol des 3 KPIs du haut avec le Grand Donut
+// Synchronisation survol des 3 KPIs du haut avec fusion des arcs du Grand Donut
 document.querySelectorAll('.hero-card[data-kpi-group]').forEach((card) => {
   card.addEventListener('mouseenter', () => {
     if (state.donutMode !== 'funds' || !donutFocusCtrl) return;
-    const grp = card.dataset.kpiGroup;
-    donutFocusCtrl.setFocus(null, grp === 'all' ? null : grp);
+    donutFocusCtrl.setFocus(null, card.dataset.kpiGroup);
   });
   card.addEventListener('mouseleave', () => {
     if (donutFocusCtrl) donutFocusCtrl.setFocus(null, null);
