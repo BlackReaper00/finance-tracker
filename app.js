@@ -89,7 +89,7 @@ function renderAll() {
   const budgetCap = Number(k.budgetMensuel || d.config?.budgetMensuel || 100);
   setSyncStatus(`● En ligne • ${d.updatedAt || ''}`);
 
-  // ÉTAGE 1 : 3 HERO KPIs SYNCHRONISÉS AVEC LE DONUT
+  // ÉTAGE 1 : 3 HERO KPIs ÉPURÉES & SYNCHRONISÉES AVEC LE DONUT
   const totalNet = Math.max(0, Number(k.patrimoineNet || 0));
   const cashVal = Math.max(0, Number(k.tresorerie || 0));
   const saveVal = Math.max(0, Number(k.epargnePea || 0));
@@ -97,30 +97,27 @@ function renderAll() {
   const cashPct = totalNet > 0 ? 100 - savePct : 0;
 
   $('heroNet').textContent = eur(totalNet);
-  $('heroRatioPill').textContent = `${savePct} % épargné`;
+  $('heroRatioPill').textContent = `100 % • ${(d.accounts || []).length || 4} comptes`;
+  $('heroLiquidBar').style.width = `${cashPct}%`;
   $('heroSaveBar').style.width = `${savePct}%`;
-  $('heroSavePct').textContent = `${savePct} %`;
   $('heroCashPct').textContent = `${cashPct} %`;
+  $('heroSavePct').textContent = `${savePct} %`;
 
   $('heroCash').textContent = eur(cashVal);
   $('heroCashShare').textContent = `${cashPct} % du total`;
   $('valSg').textContent = eur(k.sgSolde);
   $('valBourso').textContent = eur(k.boursoSolde);
-  $('statRunway').textContent = `${Number(k.runwayMois || 0).toFixed(1)} mois`;
-  $('heroResteBudget').textContent = eur(k.resteBudget);
 
   $('heroSave').textContent = eur(saveVal);
   $('heroSaveShare').textContent = `${savePct} % du total`;
   $('valLivret').textContent = eur(k.livretASolde);
   $('valPea').textContent = eur(k.peaSolde);
-  const livGoal = Number(la.goal || 10000);
-  const livPct = livGoal > 0 ? ((Number(la.balance || 0) / livGoal) * 100).toFixed(1) : '0.0';
-  $('heroLivretProg').textContent = `Livret A : ${livPct} % de ${eur(livGoal)}`;
-  $('heroLivretInt').textContent = `+${eur(la.annualInterest)} / an`;
 
-  // ÉTAGE 3 (Gauche) : Budget mensuel
+  // ÉTAGE 3 (Gauche) : Budget mensuel épuré (cohérent avec le Donut Dépenses)
+  const usedMonth = Math.round(((Number(k.achatsMois || 0)) + (Number(k.abosMois || 0))) * 100) / 100;
   $('budgetCapLbl').textContent = eur(budgetCap);
-  const pct = budgetCap > 0 ? Math.min(100, Math.max(0, Math.round(((budgetCap - k.resteBudget) / budgetCap) * 100))) : 0;
+  $('budgetUsedSub').textContent = `${eur(usedMonth)} engagés sur ${eur(budgetCap)} ce mois-ci`;
+  const pct = budgetCap > 0 ? Math.min(100, Math.max(0, Math.round((usedMonth / budgetCap) * 100))) : 0;
   const bar = $('budgetBar');
   bar.style.width = pct + '%';
   bar.className = 'progress-fill' + (pct >= 80 ? ' warn' : '');
@@ -129,9 +126,8 @@ function renderAll() {
   rb.className = 'pill-badge ' + (k.resteBudget < 15 ? 'err' : k.resteBudget < 35 ? 'warn' : 'ok');
 
   $('statAchats').textContent = eur(k.achatsMois);
-  $('statAbosPaid').textContent = eur(k.abosPrelevesMois);
-  $('statAbosLeft').textContent = eur(k.abosRestantsMois);
-  $('statAbosTotal').textContent = `Abos actifs : ${eur(k.abosMois)}/mois (${eur(k.abosAn)}/an)`;
+  $('statAbosMois').textContent = eur(k.abosMois);
+  $('statRunway').textContent = `${Number(k.runwayMois || 0).toFixed(1)} mois`;
 
   renderGrandDonut();
   renderCockpitBottom();
@@ -185,32 +181,43 @@ function renderGrandDonut() {
     const now = new Date();
     const curMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const monthName = now.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
-    $('donutHubTitle').textContent = `📊 Répartition des dépenses (${monthName})`;
-    $('donutHubSub').textContent = 'Achats confirmés du mois + abonnements déjà prélevés par catégorie';
-    centerTitle = 'Décaissé mois';
+    const budgetCap = Number(k.budgetMensuel || 100);
+    $('donutHubTitle').textContent = `📊 Dépenses de ${monthName}`;
+    $('donutHubSub').textContent = `Aligné sur ton budget (${eur(budgetCap)}) — clique une catégorie pour ouvrir le journal filtré`;
+    centerTitle = 'Total du mois';
 
     const catMap = new Map();
+    const catCount = new Map();
     (d.expenses || []).filter((e) => e.confirmed && String(e.date || '').startsWith(curMonth)).forEach((e) => {
       const c = e.category || 'Autre';
       catMap.set(c, (catMap.get(c) || 0) + e.amount);
+      catCount.set(c, (catCount.get(c) || 0) + 1);
     });
-    const paidSubs = buildSubOccurrencesForMonth(d.subscriptions, now.getFullYear(), now.getMonth()).filter((s) => s.paid);
-    const subsTotal = paidSubs.reduce((s, x) => s + x.amount, 0);
-    if (subsTotal > 0) catMap.set('🔄 Abonnements prélevés', subsTotal);
+    const activeSubs = (d.subscriptions || []).filter((s) => s.active);
+    const subsTotal = activeSubs.reduce((s, x) => s + Number(x.monthly || 0), 0);
+    if (subsTotal > 0) {
+      catMap.set('🔄 Abonnements actifs', subsTotal);
+      catCount.set('🔄 Abonnements actifs', activeSubs.length);
+    }
 
-    const palette = ['#8b5cf6', '#ef4444', '#f59e0b', '#3b82f6', '#10b981', '#ec4899', '#06b6d4'];
-    let idx = 0;
+    const palette = ['#ef4444', '#f59e0b', '#3b82f6', '#10b981', '#06b6d4', '#ec4899'];
+    let colorIdx = 0;
     slices = Array.from(catMap.entries())
       .sort((a, b) => b[1] - a[1])
-      .map(([name, val]) => ({
-        id: 'CAT_' + idx,
-        group: 'spend',
-        name: name,
-        sub: name.startsWith('🔄') ? `${paidSubs.length} prélèvement(s) auto` : 'Dépenses du mois',
-        value: Math.round(val * 100) / 100,
-        color: name.startsWith('🔄') ? '#8b5cf6' : palette[(idx++ % (palette.length - 1)) + 1],
-        accId: null
-      }));
+      .map(([name, val], i) => {
+        const isSub = name.startsWith('🔄');
+        const cnt = catCount.get(name) || 1;
+        return {
+          id: 'CAT_' + i,
+          group: 'spend',
+          name: name,
+          sub: isSub ? `${cnt} abonnement(s) • mensuel` : `${cnt} achat${cnt > 1 ? 's' : ''} ce mois-ci`,
+          value: Math.round(val * 100) / 100,
+          color: isSub ? '#8b5cf6' : palette[(colorIdx++) % palette.length],
+          accId: null,
+          filterCat: isSub ? '__SUBS__' : name
+        };
+      });
   }
 
   const total = slices.reduce((s, x) => s + x.value, 0);
@@ -389,6 +396,21 @@ function renderGrandDonut() {
     el.addEventListener('mouseleave', () => setFocus(null));
     el.addEventListener('click', (ev) => {
       if (ev.target.closest('[data-quick-rec]')) return;
+      const s = slices.find((x) => x.id === el.dataset.slice);
+      if (mode === 'spending' && s && s.filterCat) {
+        if (s.filterCat === '__SUBS__') {
+          $('expFilterStatus').value = 'SUBS';
+          $('expSearch').value = '';
+        } else {
+          $('expFilterStatus').value = 'CONFIRMED';
+          $('expSearch').value = s.filterCat;
+        }
+        state.selectedDay = null;
+        state.expScope = 'month';
+        switchView('expenses');
+        renderExpenses();
+        return;
+      }
       setFocus(el.dataset.slice);
     });
   });
@@ -467,7 +489,7 @@ function renderCockpitBottom() {
   });
 
   feed.sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  const top = feed.slice(0, 6);
+  const top = feed.slice(0, 5);
 
   $('recentTxList').innerHTML = top.length
     ? top.map((item) => {
