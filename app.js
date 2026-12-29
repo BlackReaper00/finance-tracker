@@ -856,11 +856,13 @@ function renderJournal() {
     : '';
 }
 
-// SOUS-VUE 2C : ABONNEMENTS & TIMELINE 30 JOURS
+// SOUS-VUE 2C : ABONNEMENTS UNIFIÉS (TRIÉS PAR ÉCHÉANCE)
 function renderSubscriptionsTab() {
   const subs = state.data?.subscriptions || [];
   const upcoming = getUpcomingSubs();
   const k = state.data?.kpis || {};
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
   $('subsKpiMonth').textContent = eur(k.abosMois);
   $('subsKpiActiveCount').textContent = `${upcoming.length} actif(s) • ${subs.length - upcoming.length} en pause`;
@@ -868,44 +870,36 @@ function renderSubscriptionsTab() {
 
   if (upcoming.length) {
     const first = upcoming[0];
-    const dStr = first.nextDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
+    const dStr = first.nextDate.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: 'short' });
     $('subsKpiNext').textContent = `${first.name} (${eur(first.debitAmount)})`;
-    $('subsKpiNextSub').textContent = `Le ${dStr} (J-${first.daysLeft}) • ${fmtAccLabel(first.account)}`;
+    $('subsKpiNextSub').textContent = `${dStr} • J-${first.daysLeft} • ${fmtAccLabel(first.account)}`;
   } else {
     $('subsKpiNext').textContent = '—';
     $('subsKpiNextSub').textContent = 'Aucun prélèvement prévu';
   }
 
-  const in30 = upcoming.filter((s) => s.daysLeft <= 31);
-  $('subsTimeline').innerHTML = in30.length
-    ? in30.map((s) => {
-        const dStr = s.nextDate.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: 'short' });
-        return `
-          <div class="mini-row is-sub">
-            <div class="mini-row-left">
-              <b>${catInfo(s.category).icon} ${esc(s.name)}</b>
-              <span class="muted">${dStr} • ${esc(fmtAccLabel(s.account))} • ${cycleLabel(s.cycleDays)}</span>
-            </div>
-            <div class="mini-row-right">
-              <span class="due-chip ${s.daysLeft <= 7 ? 'soon' : ''}">J-${s.daysLeft}</span>
-              <b class="tx-amount sub-amt">-${eur(s.debitAmount)}</b>
-            </div>
-          </div>`;
-      }).join('')
-    : '<div class="empty-mini">Aucun prélèvement dans les 30 prochains jours.</div>';
+  // Tri unifié : actifs du plus proche au plus lointain, puis suspendus en bas
+  const enriched = subs.map((s) => {
+    const dt = s.active ? nextBillingDate(s) : null;
+    const daysLeft = dt ? Math.round((dt - today) / 86400000) : 9999;
+    return { ...s, nextDate: dt, daysLeft, debitAmt: Number(s.amount || s.monthly || 0) };
+  }).sort((a, b) => (a.active === b.active ? a.daysLeft - b.daysLeft : (a.active ? -1 : 1)));
 
-  $('subsList').innerHTML = subs.length
-    ? subs.map((s) => {
-        const nextDt = s.active ? nextBillingDate(s).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : 'En pause';
-        const debitAmt = Number(s.amount || s.monthly || 0);
+  $('subsList').innerHTML = enriched.length
+    ? enriched.map((s) => {
+        const nextStr = s.nextDate
+          ? s.nextDate.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })
+          : 'En pause';
+        const soon = s.active && s.daysLeft <= 7;
         return `
-          <div class="sub-card ${s.active ? '' : 'paused'}">
+          <div class="sub-card ${s.active ? (soon ? 'is-soon' : '') : 'paused'}">
             <div class="sub-head">
               <div>
-                <strong>${catInfo(s.category).icon} ${esc(s.name)}</strong>
+                <strong style="font-size:15px;">${catInfo(s.category).icon} ${esc(s.name)}</strong>
                 <div class="muted">${esc(fmtAccLabel(s.account))} • ${cycleLabel(s.cycleDays)}</div>
               </div>
-              <div style="display:flex;gap:5px;">
+              <div style="display:flex;gap:5px;align-items:center;">
+                ${s.active ? `<span class="due-chip ${soon ? 'soon' : ''}">J-${s.daysLeft}</span>` : ''}
                 <button class="btn-sm ${s.active ? 'btn-emerald' : 'btn-secondary'}" data-toggle-sub="${esc(s.id)}" data-active="${s.active ? '1' : '0'}">
                   ${s.active ? '🟢 Actif' : '⏸️ Pause'}
                 </button>
@@ -913,9 +907,12 @@ function renderSubscriptionsTab() {
                 <button class="btn-danger btn-sm" data-del-sub="${esc(s.id)}" title="Supprimer">🗑️</button>
               </div>
             </div>
-            <div class="split-row split-between" style="align-items:baseline;">
-              <div class="sub-price">${eur(debitAmt)} <span class="muted">${s.cycleDays === 28 ? '/ 28j' : (s.cycleDays === 365 ? '/ an' : '/ mois')}</span></div>
-              <span class="muted">Prochain : <b>${nextDt}</b> • ${eur(s.yearly)}/an</span>
+            <div class="sub-card-foot">
+              <div class="sub-price">${eur(s.debitAmt)} <span class="muted">${s.cycleDays === 28 ? '/ 28j' : (s.cycleDays === 365 ? '/ an' : '/ mois')}</span></div>
+              <div style="text-align:right;">
+                <div style="font-size:12.5px;font-weight:700;">${s.active ? '📅 ' + nextStr : '⏸️ Suspendu'}</div>
+                <div class="muted">${eur(s.yearly)} / an</div>
+              </div>
             </div>
           </div>`;
       }).join('')
