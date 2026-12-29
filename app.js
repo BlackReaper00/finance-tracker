@@ -166,16 +166,19 @@ function renderGrandDonut() {
 
     const peaCash = Number(pat.peaCash || 0);
     const peaTitles = Math.max(0, Number(pat.peaTotal || 0) - peaCash);
+    // Matrice 2×2 cohérente :
+    // Ligne 1 (Comptes Courants / Liquide) : Société Générale | BoursoBank
+    // Ligne 2 (Épargne & Invest / Capital) : Livret A         | PEA
     slices = [
-      { id: 'LIVRET_A', group: 'invest', name: 'Livret A (SG)', sub: 'Épargne • 1,7 % net', value: Math.max(0, Number(k.livretASolde || 0)), color: '#10b981', accId: 'LIVRET_A' },
-      { id: 'BOURSO', group: 'liquid', name: 'BoursoBank', sub: 'Compte courant principal', value: Math.max(0, Number(k.boursoSolde || 0)), color: '#3b82f6', accId: 'BOURSO' },
-      { id: 'SG', group: 'liquid', name: 'SG **** 3234', sub: 'Compte courant SG', value: Math.max(0, Number(k.sgSolde || 0)), color: '#f59e0b', accId: 'SG' },
+      { id: 'SG', group: 'liquid', name: 'Société Générale', sub: 'Compte Courant • **** 3234', value: Math.max(0, Number(k.sgSolde || 0)), color: '#f59e0b', accId: 'SG' },
+      { id: 'BOURSO', group: 'liquid', name: 'BoursoBank', sub: 'Compte Courant • Principal', value: Math.max(0, Number(k.boursoSolde || 0)), color: '#3b82f6', accId: 'BOURSO' },
+      { id: 'LIVRET_A', group: 'invest', name: 'Livret A', sub: 'Société Générale • 1,7 % net', value: Math.max(0, Number(k.livretASolde || 0)), color: '#10b981', accId: 'LIVRET_A' },
       peaTitles > 0
-        ? { id: 'PEA', group: 'invest', name: 'PEA Espèces', sub: 'Cash disponible PEA', value: Math.max(0, peaCash), color: '#8b5cf6', accId: 'PEA' }
-        : { id: 'PEA', group: 'invest', name: 'PEA BoursoBank', sub: 'Investissement long terme', value: Math.max(0, Number(k.peaSolde || 0)), color: '#8b5cf6', accId: 'PEA' }
+        ? { id: 'PEA', group: 'invest', name: 'PEA — Espèces', sub: 'BoursoBank • Cash disponible', value: Math.max(0, peaCash), color: '#8b5cf6', accId: 'PEA' }
+        : { id: 'PEA', group: 'invest', name: 'PEA', sub: 'BoursoBank • Bourse & ETF', value: Math.max(0, Number(k.peaSolde || 0)), color: '#8b5cf6', accId: 'PEA' }
     ];
     if (peaTitles > 0) {
-      slices.push({ id: 'PEA_ETF', group: 'invest', name: 'PEA Titres ETF', sub: 'Portefeuille ETF live', value: peaTitles, color: '#ec4899', accId: null });
+      slices.push({ id: 'PEA_ETF', group: 'invest', name: 'PEA — Titres ETF', sub: 'BoursoBank • Cours live', value: peaTitles, color: '#ec4899', accId: null });
     }
   } else {
     const now = new Date();
@@ -381,16 +384,16 @@ function renderCockpitBottom() {
   // Fil unifié des 6 dernières opérations (Dépenses + Abos prélevés + Revenus + Virements)
   const feed = [];
   (state.data?.expenses || []).filter((e) => e.confirmed).forEach((e) => {
-    feed.push({ date: e.date, kind: 'exp', title: e.label, meta: `${e.date} • ${e.account}`, amount: -e.amount });
+    feed.push({ date: e.date, kind: 'exp', title: e.label, meta: `${e.date} • ${fmtAccLabel(e.account)}`, amount: -e.amount });
   });
   buildPaidSubsRange(state.data?.subscriptions, -1, 0).forEach((s) => {
-    feed.push({ date: s.date, kind: 'sub', title: `🔄 ${s.label}`, meta: `${s.date} • ${s.account} • Abo prélevé`, amount: -s.amount });
+    feed.push({ date: s.date, kind: 'sub', title: `🔄 ${s.label}`, meta: `${s.date} • ${fmtAccLabel(s.account)} • Abo prélevé`, amount: -s.amount });
   });
   (state.data?.incomes || []).filter((i) => i.received).forEach((i) => {
-    feed.push({ date: i.date, kind: 'inc', title: `💰 ${i.label}`, meta: `${i.date} • ${i.account} • Revenu`, amount: i.amount });
+    feed.push({ date: i.date, kind: 'inc', title: `💰 ${i.label}`, meta: `${i.date} • ${fmtAccLabel(i.account)} • Revenu`, amount: i.amount });
   });
   (state.data?.transfers || []).forEach((t) => {
-    feed.push({ date: t.date, kind: 'tr', title: `🔄 ${t.from} → ${t.to}`, meta: `${t.date} • Virement interne`, amount: t.amount });
+    feed.push({ date: t.date, kind: 'tr', title: `🔄 ${fmtAccLabel(t.from)} → ${fmtAccLabel(t.to)}`, meta: `${t.date} • Virement interne`, amount: t.amount });
   });
 
   feed.sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -699,7 +702,7 @@ function renderExpenses() {
                 <div class="tx-meta">
                   <span class="sub-badge-pill">Abonnement prélevé • Auto</span>
                   <span>🏷️ ${esc(e.category)}</span>
-                  <span>💳 ${esc(e.account)}</span>
+                  <span>💳 ${esc(fmtAccLabel(e.account))}</span>
                   <span>${e.cycleDays === 28 ? 'Cycle 28 jours' : 'Mensuel'}</span>
                 </div>
               </div>
@@ -712,7 +715,7 @@ function renderExpenses() {
                 <span class="tx-title">${esc(e.label)}</span>
                 <div class="tx-meta">
                   <span>🏷️ ${esc(e.category)}</span>
-                  <span>💳 ${esc(e.account)}</span>
+                  <span>💳 ${esc(fmtAccLabel(e.account))}</span>
                   <span>${e.confirmed ? '✅ Confirmé' : '🧪 Simulation'}</span>
                 </div>
               </div>
@@ -847,9 +850,17 @@ function renderSimulator() {
     </svg>`;
 }
 
+function fmtAccLabel(name) {
+  const s = String(name || '');
+  if (s === 'SG **** 3234' || s.toUpperCase() === 'SG') return 'Société Générale';
+  if (s === 'PEA BoursoBank') return 'PEA · BoursoBank';
+  if (s === 'Livret A') return 'Livret A · Société Générale';
+  return s;
+}
+
 function renderTransfers() {
   const accounts = state.data?.accounts || [];
-  const opts = accounts.map((a) => `<option value="${esc(a.name)}">${esc(a.name)} (${eur(a.balance)})</option>`).join('');
+  const opts = accounts.map((a) => `<option value="${esc(a.name)}">${esc(fmtAccLabel(a.name))} (${eur(a.balance)})</option>`).join('');
   if (accounts.length) {
     const prevFrom = $('trFrom').value;
     const prevTo = $('trTo').value;
@@ -909,7 +920,7 @@ function closeModal(id) { $(id).classList.add('hidden'); }
 
 function openReconcileModal(presetAccId = null) {
   const accounts = state.data?.accounts || [];
-  $('recAccount').innerHTML = accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.name)} (actuel : ${eur(a.balance)})</option>`).join('');
+  $('recAccount').innerHTML = accounts.map((a) => `<option value="${esc(a.id)}">${esc(fmtAccLabel(a.name))} (actuel : ${eur(a.balance)})</option>`).join('');
   const chosen = accounts.find((a) => a.id === presetAccId) || accounts[0];
   if (chosen) {
     $('recAccount').value = chosen.id;
