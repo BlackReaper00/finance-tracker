@@ -479,41 +479,77 @@ html, body {
 }
 .cal-cell:hover { border-color: var(--border-strong); background: var(--card-elev); }
 .cal-cell.empty { background: transparent; border-color: transparent; cursor: default; pointer-events: none; }
-.cal-cell.today { border-color: rgba(59, 130, 246, 0.75); box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.35); }
-.cal-cell.selected {
-  border-color: #10b981; background: rgba(16, 185, 129, 0.14);
-  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.5);
+
+/* Couleurs par type de journée (remplissage intérieur + bordure) */
+.cal-cell.heat-1 {
+  background: linear-gradient(155deg, rgba(59, 130, 246, 0.18), rgba(15, 23, 42, 0.94));
+  border-color: rgba(59, 130, 246, 0.42);
 }
-.cal-cell.heat-1 { background: rgba(59, 130, 246, 0.12); border-color: rgba(59, 130, 246, 0.32); }
-.cal-cell.heat-2 { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.38); }
-.cal-cell.heat-3 { background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.45); }
+.cal-cell.heat-2 {
+  background: linear-gradient(155deg, rgba(245, 158, 11, 0.2), rgba(15, 23, 42, 0.94));
+  border-color: rgba(245, 158, 11, 0.48);
+}
+.cal-cell.heat-3 {
+  background: linear-gradient(155deg, rgba(239, 68, 68, 0.22), rgba(15, 23, 42, 0.94));
+  border-color: rgba(239, 68, 68, 0.52);
+}
 .cal-cell.has-sub-paid {
-  border-color: rgba(167, 139, 250, 0.72);
-  box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.32);
-  background: linear-gradient(155deg, rgba(139, 92, 246, 0.22), rgba(15, 23, 42, 0.92));
+  background: linear-gradient(155deg, rgba(139, 92, 246, 0.24), rgba(15, 23, 42, 0.94));
+  border-color: rgba(167, 139, 250, 0.65);
 }
 .cal-cell.has-sub-due { border-style: dashed; border-color: rgba(167, 139, 250, 0.55); }
 .cal-cell.has-inc-paid {
+  background: linear-gradient(155deg, rgba(16, 185, 129, 0.24), rgba(15, 23, 42, 0.94));
   border-color: rgba(16, 185, 129, 0.65);
-  box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.25);
 }
+.cal-cell.has-inc-pending {
+  background: linear-gradient(155deg, rgba(16, 185, 129, 0.12), rgba(15, 23, 42, 0.95));
+  border-style: dashed; border-color: rgba(16, 185, 129, 0.55);
+}
+/* Journée mixte (ex: Revenu + Dépense/Abo ou Abo + Dépense le même jour) */
+.cal-cell.mix-inc-out {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.24) 0%, rgba(15, 23, 42, 0.92) 52%, rgba(239, 68, 68, 0.22) 100%);
+  border-color: rgba(148, 163, 184, 0.55);
+}
+.cal-cell.mix-sub-exp {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.24) 0%, rgba(15, 23, 42, 0.92) 52%, rgba(245, 158, 11, 0.22) 100%);
+  border-color: rgba(167, 139, 250, 0.65);
+}
+
+/* Aujourd'hui : pastille bleue sur le numéro du jour (ne gêne pas les couleurs de fond) */
+.cal-cell.today .cal-day-num {
+  background: var(--accent); color: #fff;
+  width: 22px; height: 22px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11.5px;
+}
+
+/* Jour sélectionné : anneau blanc glacier net (ne se confond jamais avec le vert des revenus !) */
+.cal-cell.selected {
+  border-color: #f8fafc !important;
+  border-style: solid !important;
+  box-shadow: 0 0 0 2px rgba(248, 250, 252, 0.35), 0 6px 18px rgba(0, 0, 0, 0.35);
+  transform: translateY(-1px);
+  z-index: 2;
+}
+.cal-pills { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .cal-inc-pill {
   display: inline-block; max-width: 100%;
   font-size: 11px; font-weight: 800; line-height: 1.2;
-  padding: 2px 6px; border-radius: 6px; margin-top: 2px;
-  background: rgba(16, 185, 129, 0.22); color: #6ee7b7;
-  border: 1px solid rgba(16, 185, 129, 0.48);
+  padding: 2px 6px; border-radius: 6px;
+  background: rgba(16, 185, 129, 0.26); color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.52);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .cal-inc-pill.pending {
-  background: rgba(16, 185, 129, 0.09); color: #a7f3d0; border-style: dashed;
+  background: rgba(16, 185, 129, 0.1); color: #a7f3d0; border-style: dashed;
 }
 .cal-sub-pill {
   display: inline-block; max-width: 100%;
-  font-size: 11px; font-weight: 800; line-height: 1.2;
-  padding: 3px 6px; border-radius: 6px; margin-top: 3px;
+  font-size: 10.5px; font-weight: 800; line-height: 1.2;
+  padding: 2px 5px; border-radius: 6px;
   background: rgba(139, 92, 246, 0.28); color: #ddd6fe;
-  border: 1px solid rgba(167, 139, 250, 0.45);
+  border: 1px solid rgba(167, 139, 250, 0.48);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .cal-sub-pill.due { background: rgba(139, 92, 246, 0.12); color: #c4b5fd; border-style: dashed; }

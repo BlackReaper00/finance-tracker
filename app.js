@@ -703,17 +703,24 @@ function renderCalendarAndAnalysis() {
     const dueSubAmt = info ? info.dueSubAmt : 0;
     const totalCount = info ? (info.purchases.length + info.incomes.length + info.subs.filter((s) => s.paid).length) : 0;
     const heat = purchAmt >= 25 ? 'heat-3' : purchAmt >= 10 ? 'heat-2' : purchAmt > 0 ? 'heat-1' : '';
-    const subCls = paidSubAmt > 0 ? 'has-sub-paid' : (dueSubAmt > 0 ? 'has-sub-due' : '');
-    const incCls = incAmt > 0 ? 'has-inc-paid' : '';
+    const hasOut = purchAmt > 0 || paidSubAmt > 0;
+    let toneCls = '';
+    if (incAmt > 0 && hasOut) toneCls = 'mix-inc-out';
+    else if (paidSubAmt > 0 && purchAmt > 0) toneCls = 'mix-sub-exp';
+    else if (incAmt > 0) toneCls = 'has-inc-paid';
+    else if (paidSubAmt > 0) toneCls = 'has-sub-paid';
+    else if (heat) toneCls = heat;
+    else if (pendIncAmt > 0) toneCls = 'has-inc-pending';
+    else if (dueSubAmt > 0) toneCls = 'has-sub-due';
 
     html += `
-      <button type="button" class="cal-cell ${heat} ${subCls} ${incCls} ${iso === todayStr ? 'today' : ''} ${iso === state.selectedDay ? 'selected' : ''}"
+      <button type="button" class="cal-cell ${toneCls} ${iso === todayStr ? 'today' : ''} ${iso === state.selectedDay ? 'selected' : ''}"
         data-cal-day="${iso}">
         <div class="cal-top">
           <span class="cal-day-num">${d}</span>
           <span class="cal-badges">${totalCount > 1 ? `<span class="cal-count">×${totalCount}</span>` : ''}</span>
         </div>
-        <div>
+        <div class="cal-pills">
           ${incAmt > 0 ? `<div class="cal-inc-pill">+${fmtCompactEur(incAmt)}</div>` : ''}
           ${incAmt === 0 && pendIncAmt > 0 ? `<div class="cal-inc-pill pending">⏳ +${fmtCompactEur(pendIncAmt)}</div>` : ''}
           ${paidSubAmt > 0 ? `<div class="cal-sub-pill">🔄 -${fmtCompactEur(paidSubAmt)}</div>` : ''}
