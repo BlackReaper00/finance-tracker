@@ -1,22 +1,36 @@
 const STORAGE = {
   URL: 'fintracker_api_url',
   TOKEN: 'fintracker_api_token',
-  CACHE: 'fintracker_cache_v3'
+  CACHE: 'fintracker_cache_v4'
 };
 
 const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbxAmRvMv_qBlPLRp6fNHw8qEaJmJW7dPIueBL2q44b7wYBLDIMcLcDlZ7jGFAVp0cQljg/exec';
 
+const CAT_META = {
+  'Alimentation & Resto': { icon: '🍔', color: '#f59e0b' },
+  'Courses & Quotidien':  { icon: '🛒', color: '#3b82f6' },
+  'Sport & Santé':        { icon: '🏋️', color: '#10b981' },
+  'Mobilité':             { icon: '🚇', color: '#06b6d4' },
+  'Tech & Outils':        { icon: '💻', color: '#6366f1' },
+  'Loisirs & Sorties':    { icon: '🎮', color: '#ec4899' },
+  'Autre':                { icon: '📦', color: '#94a3b8' }
+};
+
+function catInfo(name) {
+  return CAT_META[name] || { icon: '📦', color: '#94a3b8' };
+}
+
 const nowInit = new Date();
 const state = {
   view: 'cockpit',
+  expSub: 'calendar', // 'calendar' | 'journal' | 'subs'
   donutMode: 'funds', // 'funds' | 'spending'
   data: null,
   calYear: nowInit.getFullYear(),
   calMonth: nowInit.getMonth(),
   selectedDay: null,
-  expScope: 'month',
-  expLimit: 30,
-  collapsedDays: new Set()
+  journalPeriod: 'month', // 'month' | 'year' | 'all'
+  journalLimit: 40
 };
 
 const $ = (id) => document.getElementById(id);
@@ -36,6 +50,15 @@ function showToast(msg, type = '') {
 
 function esc(s) {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function fmtAccLabel(name) {
+  const s = String(name || '');
+  if (s === 'SG **** 3234' || s.toUpperCase() === 'SG') return 'Société Générale';
+  if (s === 'BoursoBank' || s.toUpperCase() === 'BOURSO') return 'Boursorama';
+  if (s === 'PEA BoursoBank') return 'PEA · Boursorama';
+  if (s === 'Livret A') return 'Livret A · Société Générale';
+  return s;
 }
 
 function setSyncStatus(text) {
@@ -81,15 +104,20 @@ function switchView(v) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+function switchExpSub(sub) {
+  state.expSub = sub;
+  document.querySelectorAll('[data-exp-sub]').forEach((b) => b.classList.toggle('active', b.dataset.expSub === sub));
+  document.querySelectorAll('.exp-subview').forEach((s) => s.classList.toggle('active', s.id === 'exp-sub-' + sub));
+}
+
 function renderAll() {
   const d = state.data;
   if (!d) return;
   const k = d.kpis || {};
-  const la = d.patrimoine?.livretA || {};
   const budgetCap = Number(k.budgetMensuel || d.config?.budgetMensuel || 100);
   setSyncStatus(`● En ligne • ${d.updatedAt || ''}`);
 
-  // ÉTAGE 1 : 3 HERO KPIs ÉPURÉES & SYNCHRONISÉES AVEC LE DONUT
+  // ===== COCKPIT ÉTAGE 1 : 3 HERO KPIs =====
   const totalNet = Math.max(0, Number(k.patrimoineNet || 0));
   const cashVal = Math.max(0, Number(k.tresorerie || 0));
   const saveVal = Math.max(0, Number(k.epargnePea || 0));
@@ -113,32 +141,39 @@ function renderAll() {
   $('valLivret').textContent = eur(k.livretASolde);
   $('valPea').textContent = eur(k.peaSolde);
 
-  // ÉTAGE 3 (Gauche) : Budget mensuel épuré (cohérent avec le Donut Dépenses)
-  const usedMonth = Math.round(((Number(k.achatsMois || 0)) + (Number(k.abosMois || 0))) * 100) / 100;
+  // ===== COCKPIT ÉTAGE 3 (Gauche) : BUDGET BICOLORE =====
+  const fixedMois = Math.max(0, Number(k.abosMois || 0));
+  const varMois = Math.max(0, Number(k.achatsMois || 0));
+  const usedMonth = Math.round((fixedMois + varMois) * 100) / 100;
+  const marge = Math.round((budgetCap - usedMonth) * 100) / 100;
+
   $('budgetCapLbl').textContent = eur(budgetCap);
   $('budgetUsedSub').textContent = `${eur(usedMonth)} engagés sur ${eur(budgetCap)} ce mois-ci`;
-  const pct = budgetCap > 0 ? Math.min(100, Math.max(0, Math.round((usedMonth / budgetCap) * 100))) : 0;
-  const bar = $('budgetBar');
-  bar.style.width = pct + '%';
-  bar.className = 'progress-fill' + (pct >= 80 ? ' warn' : '');
-  const rb = $('budgetResteBadge');
-  rb.textContent = `Reste : ${eur(k.resteBudget)}`;
-  rb.className = 'pill-badge ' + (k.resteBudget < 15 ? 'err' : k.resteBudget < 35 ? 'warn' : 'ok');
 
-  $('statAchats').textContent = eur(k.achatsMois);
-  $('statAbosMois').textContent = eur(k.abosMois);
-  $('statRunway').textContent = `${Number(k.runwayMois || 0).toFixed(1)} mois`;
+  const fixedPct = budgetCap > 0 ? Math.min(100, (fixedMois / budgetCap) * 100) : 0;
+  const varPct = budgetCap > 0 ? Math.min(100 - fixedPct, (varMois / budgetCap) * 100) : 0;
+  $('budgetSegFixed').style.width = `${fixedPct.toFixed(1)}%`;
+  const varSeg = $('budgetSegVar');
+  varSeg.style.width = `${varPct.toFixed(1)}%`;
+  varSeg.className = 'bicolor-seg ' + (marge < 0 ? 'over' : 'var');
+
+  const rb = $('budgetResteBadge');
+  rb.textContent = marge >= 0 ? `Marge : ${eur(marge)}` : `Dépassé : ${eur(marge)}`;
+  rb.className = 'pill-badge ' + (marge < 0 ? 'err' : marge < 20 ? 'warn' : 'ok');
+
+  $('statAbosMois').textContent = eur(fixedMois);
+  $('statAchats').textContent = eur(varMois);
+  $('statMarge').textContent = eur(marge);
 
   renderGrandDonut();
   renderCockpitBottom();
-  renderSubscriptions();
-  renderExpenses();
+  renderExpensesSection();
   renderIncomes();
   renderPatrimoine();
   renderTransfers();
 }
 
-// ===== ÉTAGE 2 : GRAND DONUT HUB (MES FONDS <-> DÉPENSES DU MOIS) =====
+// ===== GRAND DONUT HUB (MES FONDS <-> DÉPENSES DU MOIS) =====
 let donutFocusCtrl = null;
 
 function renderGrandDonut() {
@@ -153,19 +188,15 @@ function renderGrandDonut() {
   });
 
   let slices = [];
-  let centerTitle = 'Total fonds';
+  let centerTitle = 'Patrimoine Net';
 
   if (mode === 'funds') {
     $('donutHubTitle').textContent = '🍩 Répartition de tous mes fonds';
-    $('donutHubSub').textContent = 'Clique sur un compte ou sur ⚖️ pour recaler ton solde bancaire réel en 2 secondes';
+    $('donutHubSub').textContent = 'Survole les KPIs du haut pour fusionner les arcs ou clique sur ⚖️ pour recaler un solde';
     centerTitle = 'Patrimoine Net';
 
     const peaCash = Number(pat.peaCash || 0);
     const peaTitles = Math.max(0, Number(pat.peaTotal || 0) - peaCash);
-    // Matrice 2×2 harmonique :
-    // Ligne 1 (Liquide : Cyan Glacier #06b6d4 + Bleu Électrique #3b82f6) -> Gradient Cyan→Bleu
-    // Ligne 2 (Capital : Émeraude #10b981 + Violet Indigo #8b5cf6)       -> Gradient Émeraude→Violet
-    // Global (4 fonds réunis)                                            -> Prisme 4 couleurs
     slices = [
       { id: 'SG', group: 'liquid', name: 'Société Générale', sub: 'Compte Courant • **** 3234', value: Math.max(0, Number(k.sgSolde || 0)), color: '#06b6d4', accId: 'SG' },
       { id: 'BOURSO', group: 'liquid', name: 'Boursorama', sub: 'Compte Courant • Principal', value: Math.max(0, Number(k.boursoSolde || 0)), color: '#3b82f6', accId: 'BOURSO' },
@@ -196,26 +227,25 @@ function renderGrandDonut() {
     const activeSubs = (d.subscriptions || []).filter((s) => s.active);
     const subsTotal = activeSubs.reduce((s, x) => s + Number(x.monthly || 0), 0);
     if (subsTotal > 0) {
-      catMap.set('🔄 Abonnements actifs', subsTotal);
-      catCount.set('🔄 Abonnements actifs', activeSubs.length);
+      catMap.set('__SUBS__', subsTotal);
+      catCount.set('__SUBS__', activeSubs.length);
     }
 
-    const palette = ['#ef4444', '#f59e0b', '#3b82f6', '#10b981', '#06b6d4', '#ec4899'];
-    let colorIdx = 0;
     slices = Array.from(catMap.entries())
       .sort((a, b) => b[1] - a[1])
-      .map(([name, val], i) => {
-        const isSub = name.startsWith('🔄');
-        const cnt = catCount.get(name) || 1;
+      .map(([key, val], i) => {
+        const isSub = key === '__SUBS__';
+        const cnt = catCount.get(key) || 1;
+        const meta = isSub ? { icon: '🔄', color: '#8b5cf6' } : catInfo(key);
         return {
           id: 'CAT_' + i,
           group: 'spend',
-          name: name,
-          sub: isSub ? `${cnt} abonnement(s) • mensuel` : `${cnt} achat${cnt > 1 ? 's' : ''} ce mois-ci`,
+          name: isSub ? '🔄 Charges fixes (Abos)' : `${meta.icon} ${key}`,
+          sub: isSub ? `${cnt} abonnement(s) actif(s)` : `${cnt} achat${cnt > 1 ? 's' : ''} ce mois-ci`,
           value: Math.round(val * 100) / 100,
-          color: isSub ? '#8b5cf6' : palette[(colorIdx++) % palette.length],
+          color: meta.color,
           accId: null,
-          filterCat: isSub ? '__SUBS__' : name
+          filterCat: key
         };
       });
   }
@@ -248,7 +278,6 @@ function renderGrandDonut() {
     return seg;
   }).join('');
 
-  // Arcs de fusion continus (affichés uniquement au survol d'un des 3 KPIs du haut)
   let fuseHtml = '';
   if (mode === 'funds') {
     const liqVal = slices.filter((x) => x.group === 'liquid').reduce((a, b) => a + b.value, 0);
@@ -309,7 +338,7 @@ function renderGrandDonut() {
               <div class="fund-type">${esc(s.sub)}</div>
             </div>
           </div>
-          ${s.accId ? `<button type="button" class="fund-rec-btn" data-quick-rec="${s.accId}" title="Recaler ce compte sur ton solde bancaire réel">⚖️</button>` : ''}
+          ${s.accId ? `<button type="button" class="fund-rec-btn" data-quick-rec="${s.accId}" title="Recaler ce compte">⚖️</button>` : ''}
         </div>
         <div class="fund-card-mid">
           <span class="fund-amt">${eur(s.value)}</span>
@@ -327,7 +356,6 @@ function renderGrandDonut() {
     valEl.className = 'donut-center-val';
     pctEl.style.color = '#34d399';
 
-    // Réinitialiser les arcs fusionnés
     wrap.querySelectorAll('.donut-fuse').forEach((el) => {
       el.classList.toggle('active', Boolean(groupFilter) && el.dataset.fuse === groupFilter);
     });
@@ -398,17 +426,12 @@ function renderGrandDonut() {
       if (ev.target.closest('[data-quick-rec]')) return;
       const s = slices.find((x) => x.id === el.dataset.slice);
       if (mode === 'spending' && s && s.filterCat) {
-        if (s.filterCat === '__SUBS__') {
-          $('expFilterStatus').value = 'SUBS';
-          $('expSearch').value = '';
-        } else {
-          $('expFilterStatus').value = 'CONFIRMED';
-          $('expSearch').value = s.filterCat;
-        }
-        state.selectedDay = null;
-        state.expScope = 'month';
+        $('expFilterCategory').value = s.filterCat;
+        $('expSearch').value = '';
+        state.journalPeriod = 'month';
         switchView('expenses');
-        renderExpenses();
+        switchExpSub('journal');
+        renderJournal();
         return;
       }
       setFocus(el.dataset.slice);
@@ -422,18 +445,25 @@ function renderGrandDonut() {
   });
 }
 
+// ===== CALCUL ÉCHÉANCES ABONNEMENTS (MENSUEL / 28J / ANNUEL) =====
 function nextBillingDate(sub) {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  if (sub.cycleDays === 28 && sub.anchorDate) {
-    const p = sub.anchorDate.split('-').map(Number);
-    if (p.length === 3) {
-      const cur = new Date(p[0], p[1] - 1, p[2]);
-      while (cur <= today) cur.setDate(cur.getDate() + 28);
-      return cur;
-    }
+  const p = String(sub.anchorDate || '').split('-').map(Number);
+
+  if (sub.cycleDays === 28 && p.length === 3) {
+    const cur = new Date(p[0], p[1] - 1, p[2]);
+    let g = 0;
+    while (cur <= today && g < 500) { cur.setDate(cur.getDate() + 28); g++; }
+    return cur;
   }
-  const day = Math.max(1, Math.min(31, Number(sub.day) || 1));
+  if (sub.cycleDays === 365 && p.length === 3) {
+    const cur = new Date(p[0], p[1] - 1, p[2]);
+    let g = 0;
+    while (cur <= today && g < 50) { cur.setFullYear(cur.getFullYear() + 1); g++; }
+    return cur;
+  }
+  const day = p.length === 3 ? p[2] : Math.max(1, Math.min(31, Number(sub.day) || 1));
   let y = today.getFullYear(), m = today.getMonth();
   let d = new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate()));
   if (d <= today) {
@@ -444,53 +474,62 @@ function nextBillingDate(sub) {
   return d;
 }
 
-function renderCockpitBottom() {
+function getUpcomingSubs() {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const subs = (state.data?.subscriptions || [])
+  return (state.data?.subscriptions || [])
     .filter((s) => s.active)
     .map((s) => {
       const dt = nextBillingDate(s);
       const diff = Math.round((dt - today) / 86400000);
-      return { ...s, nextDate: dt, daysLeft: diff };
+      return { ...s, nextDate: dt, daysLeft: diff, debitAmount: Number(s.amount || s.monthly || 0) };
     })
     .sort((a, b) => a.daysLeft - b.daysLeft);
+}
 
-  $('upcomingBillsList').innerHTML = subs.length
-    ? subs.slice(0, 3).map((s) => {
-        const dStr = s.nextDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
-        return `
-          <div class="mini-row">
-            <div class="mini-row-left">
-              <b>${esc(s.name)}</b>
-              <span class="muted">${esc(s.account)} • le ${dStr}${s.cycleDays === 28 ? ' (28j)' : ''}</span>
-            </div>
-            <div class="mini-row-right">
-              <span class="due-chip ${s.daysLeft <= 7 ? 'soon' : ''}">J-${s.daysLeft}</span>
-              <b>-${eur(s.monthly)}</b>
-            </div>
-          </div>`;
-      }).join('')
-    : '<div class="empty-mini">Aucun prélèvement à venir.</div>';
+function cycleLabel(days) {
+  if (days === 28) return 'Tous les 28 jours';
+  if (days === 365) return 'Annuel';
+  return 'Mensuel';
+}
 
-  // Fil unifié des 6 dernières opérations (Dépenses + Abos prélevés + Revenus + Virements)
+function renderCockpitBottom() {
+  const upcoming = getUpcomingSubs();
+  if (upcoming.length) {
+    const s = upcoming[0];
+    const dStr = s.nextDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    $('nextBillHighlight').innerHTML = `
+      <div class="mini-row is-sub">
+        <div class="mini-row-left">
+          <b>🔄 ${esc(s.name)}</b>
+          <span class="muted">${esc(fmtAccLabel(s.account))} • le ${dStr} (${cycleLabel(s.cycleDays)})</span>
+        </div>
+        <div class="mini-row-right">
+          <span class="due-chip ${s.daysLeft <= 7 ? 'soon' : ''}">J-${s.daysLeft}</span>
+          <b class="tx-amount sub-amt" style="font-size:14px;">-${eur(s.debitAmount)}</b>
+        </div>
+      </div>`;
+  } else {
+    $('nextBillHighlight').innerHTML = '<div class="empty-mini" style="padding:12px;">Aucun abonnement actif.</div>';
+  }
+
+  // 5 dernières opérations réelles (sans simulations)
   const feed = [];
   (state.data?.expenses || []).filter((e) => e.confirmed).forEach((e) => {
-    feed.push({ date: e.date, kind: 'exp', title: e.label, meta: `${e.date} • ${fmtAccLabel(e.account)}`, amount: -e.amount });
+    feed.push({ date: e.date, kind: 'exp', title: `${catInfo(e.category).icon} ${e.label}`, meta: `${e.date} • ${fmtAccLabel(e.account)}`, amount: -e.amount });
   });
   buildPaidSubsRange(state.data?.subscriptions, -1, 0).forEach((s) => {
-    feed.push({ date: s.date, kind: 'sub', title: `🔄 ${s.label}`, meta: `${s.date} • ${fmtAccLabel(s.account)} • Abo prélevé`, amount: -s.amount });
+    feed.push({ date: s.date, kind: 'sub', title: `🔄 ${s.label}`, meta: `${s.date} • ${fmtAccLabel(s.account)} • Charge fixe`, amount: -s.amount });
   });
   (state.data?.incomes || []).filter((i) => i.received).forEach((i) => {
     feed.push({ date: i.date, kind: 'inc', title: `💰 ${i.label}`, meta: `${i.date} • ${fmtAccLabel(i.account)} • Revenu`, amount: i.amount });
   });
   (state.data?.transfers || []).forEach((t) => {
-    feed.push({ date: t.date, kind: 'tr', title: `🔄 ${fmtAccLabel(t.from)} → ${fmtAccLabel(t.to)}`, meta: `${t.date} • Virement interne`, amount: t.amount });
+    feed.push({ date: t.date, kind: 'tr', title: `🔄 ${fmtAccLabel(t.from)} → ${fmtAccLabel(t.to)}`, meta: `${t.date} • Virement`, amount: t.amount });
   });
 
   feed.sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const top = feed.slice(0, 5);
-
   $('recentTxList').innerHTML = top.length
     ? top.map((item) => {
         const rowCls = item.kind === 'sub' ? 'is-sub' : item.kind === 'inc' ? 'is-inc' : item.kind === 'tr' ? 'is-tr' : '';
@@ -510,30 +549,7 @@ function renderCockpitBottom() {
     : '<div class="empty-mini">Aucune opération enregistrée.</div>';
 }
 
-// ===== ABONNEMENTS, CALENDRIER & JOURNAL =====
-function renderSubscriptions() {
-  const subs = state.data?.subscriptions || [];
-  const activeCount = subs.filter((s) => s.active).length;
-  $('subsSummary').textContent = `${activeCount} actif(s) • ${eur(state.data?.kpis?.abosMois)}/mois`;
-  $('subsList').innerHTML = subs.length
-    ? subs.map((s) => `
-      <div class="sub-card ${s.active ? '' : 'paused'}">
-        <div class="sub-head">
-          <strong>${esc(s.name)}</strong>
-          <div style="display:flex;gap:5px;">
-            <button class="btn-sm ${s.active ? 'btn-emerald' : 'btn-secondary'}" data-toggle-sub="${esc(s.id)}" data-active="${s.active ? '1' : '0'}">
-              ${s.active ? '🟢 Actif' : '⏸️ Pause'}
-            </button>
-            <button class="btn-secondary btn-sm" data-edit-sub="${esc(s.id)}" title="Modifier">✏️</button>
-            <button class="btn-danger btn-sm" data-del-sub="${esc(s.id)}" title="Supprimer">🗑️</button>
-          </div>
-        </div>
-        <div class="sub-price">${eur(s.monthly)} <span class="muted">${s.cycleDays === 28 ? '/ 28 jours' : '/ mois'}</span></div>
-        <div class="muted">${esc(fmtAccLabel(s.account))} • Le ${esc(s.day || '—')} • ${eur(s.yearly)}/an</div>
-      </div>`).join('')
-    : '<div class="empty-mini">Aucun abonnement.</div>';
-}
-
+// ===== VUE 2 : DÉPENSES & ABONNEMENTS (3 SOUS-VUES) =====
 function buildSubOccurrencesForMonth(subs, year, month) {
   const items = [];
   const monthStart = new Date(year, month, 1);
@@ -543,6 +559,7 @@ function buildSubOccurrencesForMonth(subs, year, month) {
   const todayStr = todayIso();
 
   (subs || []).filter((s) => s.active).forEach((s) => {
+    const debitAmt = Number(s.amount || s.monthly || 0);
     const pushOcc = (dayNum) => {
       const iso = `${monthPrefix}-${String(dayNum).padStart(2, '0')}`;
       items.push({
@@ -551,8 +568,8 @@ function buildSubOccurrencesForMonth(subs, year, month) {
         date: iso,
         day: dayNum,
         label: s.name,
-        category: s.category || 'Abonnement',
-        amount: Number(s.monthly || 0),
+        category: s.category || 'Autre',
+        amount: debitAmt,
         account: s.account || 'BoursoBank',
         cycleDays: s.cycleDays || 30,
         isSub: true,
@@ -561,23 +578,25 @@ function buildSubOccurrencesForMonth(subs, year, month) {
       });
     };
 
-    if (s.cycleDays === 28 && s.anchorDate) {
-      const p = s.anchorDate.split('-').map(Number);
-      if (p.length === 3) {
-        const cur = new Date(p[0], p[1] - 1, p[2]);
-        let guard = 0;
-        while (cur < monthStart && guard < 400) { cur.setDate(cur.getDate() + 28); guard++; }
-        while (cur > monthEnd && guard < 800) { cur.setDate(cur.getDate() - 28); guard++; }
-        while (cur >= monthStart && cur <= monthEnd && guard < 900) {
-          pushOcc(cur.getDate());
-          cur.setDate(cur.getDate() + 28);
-          guard++;
-        }
-        return;
+    const p = String(s.anchorDate || '').split('-').map(Number);
+    if (s.cycleDays === 28 && p.length === 3) {
+      const cur = new Date(p[0], p[1] - 1, p[2]);
+      let guard = 0;
+      while (cur < monthStart && guard < 400) { cur.setDate(cur.getDate() + 28); guard++; }
+      while (cur > monthEnd && guard < 800) { cur.setDate(cur.getDate() - 28); guard++; }
+      while (cur >= monthStart && cur <= monthEnd && guard < 900) {
+        pushOcc(cur.getDate());
+        cur.setDate(cur.getDate() + 28);
+        guard++;
       }
+      return;
     }
-    const d = Math.min(Math.max(1, Number(s.day) || 1), daysInMonth);
-    pushOcc(d);
+    if (s.cycleDays === 365 && p.length === 3) {
+      if (p[1] - 1 === month) pushOcc(Math.min(p[2], daysInMonth));
+      return;
+    }
+    const day = p.length === 3 ? p[2] : Math.max(1, Math.min(31, Number(s.day) || 1));
+    pushOcc(Math.min(day, daysInMonth));
   });
   return items;
 }
@@ -607,68 +626,55 @@ function fmtDayHuman(iso) {
   return d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-function renderExpenseCalendar() {
+function renderExpensesSection() {
+  const activeCount = (state.data?.subscriptions || []).filter((s) => s.active).length;
+  $('subTabCount').textContent = String(activeCount);
+  renderCalendarAndAnalysis();
+  renderJournal();
+  renderSubscriptionsTab();
+}
+
+// SOUS-VUE 2A : CALENDRIER + PANNEAU D'ANALYSE CONTEXTUEL
+function renderCalendarAndAnalysis() {
   const y = state.calYear;
   const m = state.calMonth;
   const monthPrefix = `${y}-${String(m + 1).padStart(2, '0')}`;
   const monthDate = new Date(y, m, 1);
-  $('calMonthLbl').textContent = monthDate.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+  const monthLbl = monthDate.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+  $('calMonthLbl').textContent = monthLbl;
 
-  const mode = $('expFilterStatus').value;
-  const accFilter = $('expFilterAccount').value;
-  const exps = (state.data?.expenses || []).filter((e) => {
-    if (!String(e.date || '').startsWith(monthPrefix)) return false;
-    if (accFilter !== 'ALL' && e.account !== accFilter) return false;
-    if (mode === 'SUBS') return false;
-    if (mode === 'CONFIRMED' && !e.confirmed) return false;
-    if (mode === 'SIM' && e.confirmed) return false;
-    return true;
-  });
-
-  const subOccs = mode === 'SIM'
-    ? []
-    : buildSubOccurrencesForMonth(state.data?.subscriptions, y, m)
-        .filter((s) => accFilter === 'ALL' || s.account === accFilter);
+  const exps = (state.data?.expenses || []).filter((e) => e.confirmed && String(e.date || '').startsWith(monthPrefix));
+  const subOccs = buildSubOccurrencesForMonth(state.data?.subscriptions, y, m);
 
   const byDay = new Map();
   const ensureDay = (d) => {
-    if (!byDay.has(d)) byDay.set(d, { purchaseAmt: 0, simAmt: 0, purchaseCount: 0, paidSubAmt: 0, dueSubAmt: 0, subs: [] });
+    if (!byDay.has(d)) byDay.set(d, { purchaseAmt: 0, purchases: [], paidSubAmt: 0, dueSubAmt: 0, subs: [] });
     return byDay.get(d);
   };
 
   let totalPurchases = 0;
   let totalPaidSubs = 0;
-  let paidSubsCount = 0;
-
   exps.forEach((e) => {
     const day = Number(String(e.date).slice(8, 10));
     if (!day) return;
     const entry = ensureDay(day);
-    entry.purchaseCount += 1;
-    if (e.confirmed) { entry.purchaseAmt += e.amount; totalPurchases += e.amount; }
-    else { entry.simAmt += e.amount; }
+    entry.purchaseAmt += e.amount;
+    entry.purchases.push(e);
+    totalPurchases += e.amount;
   });
-
   subOccs.forEach((sub) => {
     const entry = ensureDay(sub.day);
     entry.subs.push(sub);
-    if (sub.paid) { entry.paidSubAmt += sub.amount; totalPaidSubs += sub.amount; paidSubsCount += 1; }
+    if (sub.paid) { entry.paidSubAmt += sub.amount; totalPaidSubs += sub.amount; }
     else { entry.dueSubAmt += sub.amount; }
   });
 
   const totalOutflow = totalPurchases + totalPaidSubs;
-  let peakDay = null, peakAmt = 0;
-  byDay.forEach((v, d) => {
-    const dayReal = v.purchaseAmt + v.paidSubAmt;
-    if (dayReal > peakAmt) { peakAmt = dayReal; peakDay = d; }
-  });
-
-  const daysInMonth = new Date(y, m + 1, 0).getDate();
   $('calSumTotal').textContent = totalOutflow > 0 ? `-${eur(totalOutflow)}` : '0,00 €';
   $('calSumPurchases').textContent = totalPurchases > 0 ? `-${eur(totalPurchases)}` : '0,00 €';
-  $('calSumSubs').textContent = totalPaidSubs > 0 ? `-${eur(totalPaidSubs)} (${paidSubsCount})` : '0,00 €';
-  $('calSumPeak').textContent = peakDay ? `${String(peakDay).padStart(2, '0')}/${String(m + 1).padStart(2, '0')} (${eur(peakAmt)})` : '—';
+  $('calSumSubs').textContent = totalPaidSubs > 0 ? `-${eur(totalPaidSubs)}` : '0,00 €';
 
+  const daysInMonth = new Date(y, m + 1, 0).getDate();
   const firstDow = (new Date(y, m, 1).getDay() + 6) % 7;
   const todayStr = todayIso();
 
@@ -680,156 +686,243 @@ function renderExpenseCalendar() {
     const purchAmt = info ? info.purchaseAmt : 0;
     const paidSubAmt = info ? info.paidSubAmt : 0;
     const dueSubAmt = info ? info.dueSubAmt : 0;
-    const totalCount = info ? (info.purchaseCount + info.subs.filter((s) => s.paid).length) : 0;
+    const totalCount = info ? (info.purchases.length + info.subs.filter((s) => s.paid).length) : 0;
     const heat = purchAmt >= 25 ? 'heat-3' : purchAmt >= 10 ? 'heat-2' : purchAmt > 0 ? 'heat-1' : '';
     const subCls = paidSubAmt > 0 ? 'has-sub-paid' : (dueSubAmt > 0 ? 'has-sub-due' : '');
-    const isToday = iso === todayStr;
-    const isSel = iso === state.selectedDay;
-
-    const tip = [];
-    if (purchAmt > 0) tip.push(`Achats : -${eur(purchAmt)}`);
-    if (info && info.subs.length) {
-      info.subs.forEach((s) => tip.push(`${s.paid ? '🔄 Prélevé' : '⏳ À venir'} : ${s.label} (-${eur(s.amount)})`));
-    }
 
     html += `
-      <button type="button" class="cal-cell ${heat} ${subCls} ${isToday ? 'today' : ''} ${isSel ? 'selected' : ''}"
-        data-cal-day="${iso}" title="${esc(tip.join(' • ') || iso)}">
+      <button type="button" class="cal-cell ${heat} ${subCls} ${iso === todayStr ? 'today' : ''} ${iso === state.selectedDay ? 'selected' : ''}"
+        data-cal-day="${iso}">
         <div class="cal-top">
           <span class="cal-day-num">${d}</span>
-          <span class="cal-badges">
-            ${totalCount > 1 ? `<span class="cal-count">×${totalCount}</span>` : ''}
-          </span>
+          <span class="cal-badges">${totalCount > 1 ? `<span class="cal-count">×${totalCount}</span>` : ''}</span>
         </div>
         <div>
           ${paidSubAmt > 0 ? `<div class="cal-sub-pill">🔄 -${fmtCompactEur(paidSubAmt)}</div>` : ''}
           ${paidSubAmt === 0 && dueSubAmt > 0 ? `<div class="cal-sub-pill due">⏳ ${fmtCompactEur(dueSubAmt)}</div>` : ''}
-          ${purchAmt > 0
-            ? `<div class="cal-amt">-${fmtCompactEur(purchAmt)}</div>`
-            : (info && info.simAmt > 0 && paidSubAmt === 0 ? `<div class="cal-sim-only">🧪 ${fmtCompactEur(info.simAmt)}</div>` : '')}
+          ${purchAmt > 0 ? `<div class="cal-amt">-${fmtCompactEur(purchAmt)}</div>` : ''}
         </div>
       </button>`;
   }
   $('calGrid').innerHTML = html;
+
+  // Panneau contextuel de droite (Détail du jour OU Analyse du mois)
+  const sideTitle = $('calSideTitle');
+  const sideSub = $('calSideSub');
+  const sideActs = $('calSideActions');
+  const sideBody = $('calSideBody');
+
+  if (state.selectedDay && state.selectedDay.startsWith(monthPrefix)) {
+    const dayNum = Number(state.selectedDay.slice(8, 10));
+    const info = byDay.get(dayNum);
+    const dayItems = [
+      ...(info ? info.subs : []),
+      ...(info ? info.purchases : [])
+    ];
+    const daySum = (info ? info.purchaseAmt + info.paidSubAmt : 0);
+    sideTitle.textContent = `📅 ${fmtDayHuman(state.selectedDay)}`;
+    sideSub.textContent = daySum > 0 ? `Total décaissé ce jour : -${eur(daySum)}` : 'Aucune dépense enregistrée ce jour';
+    sideActs.innerHTML = `
+      <button type="button" class="btn-emerald btn-sm" id="btnSideAddDay">+ Ajouter</button>
+      <button type="button" class="btn-secondary btn-sm" id="btnSideReset">✕ Mois</button>`;
+
+    sideBody.innerHTML = dayItems.length
+      ? `<div class="mini-list">${dayItems.map((item) => item.isSub ? `
+          <div class="mini-row is-sub">
+            <div class="mini-row-left">
+              <b>🔄 ${esc(item.label)}</b>
+              <span class="muted">${item.paid ? 'Abonnement prélevé • Auto' : '⏳ Prélèvement à venir'} • ${esc(fmtAccLabel(item.account))}</span>
+            </div>
+            <div class="mini-row-right">
+              <b class="tx-amount sub-amt">-${eur(item.amount)}</b>
+            </div>
+          </div>` : `
+          <div class="mini-row">
+            <div class="mini-row-left">
+              <b>${catInfo(item.category).icon} ${esc(item.label)}</b>
+              <span class="muted">${esc(item.category)} • ${esc(fmtAccLabel(item.account))}</span>
+            </div>
+            <div class="mini-row-right">
+              <b class="tx-amount neg">-${eur(item.amount)}</b>
+              <button type="button" class="btn-secondary btn-sm" data-edit-exp="${esc(item.id)}">✏️</button>
+              <button type="button" class="btn-danger btn-sm" data-del-exp="${esc(item.id)}">🗑️</button>
+            </div>
+          </div>`).join('')}</div>`
+      : '<div class="empty-mini">Rien ce jour-là — clique sur « + Ajouter » pour noter une dépense à cette date.</div>';
+  } else {
+    sideTitle.textContent = `📊 Analyse — ${monthLbl}`;
+    sideSub.textContent = 'Clique sur une date à gauche pour inspecter ou ajouter sur un jour précis';
+    sideActs.innerHTML = '';
+
+    // Répartition par catégorie du mois (Achats + Abos prélevés)
+    const cats = new Map();
+    exps.forEach((e) => cats.set(e.category || 'Autre', (cats.get(e.category || 'Autre') || 0) + e.amount));
+    if (totalPaidSubs > 0) cats.set('__SUBS__', totalPaidSubs);
+    const sortedCats = Array.from(cats.entries()).sort((a, b) => b[1] - a[1]);
+
+    const catHtml = sortedCats.length
+      ? `<div class="cat-bar-list">${sortedCats.map(([key, val]) => {
+          const isSub = key === '__SUBS__';
+          const meta = isSub ? { icon: '🔄', color: '#8b5cf6' } : catInfo(key);
+          const pct = totalOutflow > 0 ? Math.round((val / totalOutflow) * 100) : 0;
+          return `
+            <div class="cat-bar-item" data-jump-cat="${esc(key)}">
+              <div class="cat-bar-top">
+                <span>${meta.icon} <b>${esc(isSub ? 'Charges fixes (Abos)' : key)}</b></span>
+                <span><b>-${eur(val)}</b> <span class="muted">(${pct}%)</span></span>
+              </div>
+              <div class="cat-bar-track"><div class="cat-bar-fill" style="width:${pct}%;background:${meta.color}"></div></div>
+            </div>`;
+        }).join('')}</div>`
+      : '<div class="empty-mini">Aucune dépense confirmée ce mois-ci.</div>';
+
+    const top3 = [...exps].sort((a, b) => b.amount - a.amount).slice(0, 3);
+    const topHtml = top3.length
+      ? `<div class="mini-section-title" style="margin-top:16px;">Top achats du mois</div>
+         <div class="mini-list">${top3.map((e) => `
+          <div class="mini-row">
+            <div class="mini-row-left">
+              <b>${catInfo(e.category).icon} ${esc(e.label)}</b>
+              <span class="muted">${esc(e.date)} • ${esc(fmtAccLabel(e.account))}</span>
+            </div>
+            <div class="mini-row-right"><b class="tx-amount neg">-${eur(e.amount)}</b></div>
+          </div>`).join('')}</div>`
+      : '';
+
+    sideBody.innerHTML = catHtml + topHtml;
+  }
 }
 
-function renderExpenses() {
-  renderExpenseCalendar();
+// SOUS-VUE 2B : JOURNAL COMPLET (TABLEAU EXPLORATEUR)
+function renderJournal() {
+  document.querySelectorAll('[data-j-period]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.jPeriod === state.journalPeriod);
+  });
 
   const q = ($('expSearch').value || '').trim().toLowerCase();
-  const mode = $('expFilterStatus').value;
+  const catFilter = $('expFilterCategory').value;
   const accFilter = $('expFilterAccount').value;
-  const monthPrefix = `${state.calYear}-${String(state.calMonth + 1).padStart(2, '0')}`;
+  const now = new Date();
+  const curMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const curYear = String(now.getFullYear());
 
-  $('scopeMonth').classList.toggle('active-scope', state.expScope === 'month' && !state.selectedDay);
-  $('scopeAll').classList.toggle('active-scope', state.expScope === 'all' && !state.selectedDay);
-
-  const paidSubs = state.expScope === 'all' && !state.selectedDay
-    ? buildPaidSubsRange(state.data?.subscriptions, -3, 0)
-    : buildSubOccurrencesForMonth(state.data?.subscriptions, state.calYear, state.calMonth).filter((s) => s.paid);
+  const paidSubs = state.journalPeriod === 'month'
+    ? buildSubOccurrencesForMonth(state.data?.subscriptions, now.getFullYear(), now.getMonth()).filter((s) => s.paid)
+    : buildPaidSubsRange(state.data?.subscriptions, -5, 0);
 
   const combined = [
-    ...(state.data?.expenses || []),
+    ...(state.data?.expenses || []).filter((e) => e.confirmed),
     ...paidSubs
-  ].sort((a, b) => String(b.date).localeCompare(String(a.date)) || (b.isSub ? 1 : 0) - (a.isSub ? 1 : 0));
+  ].sort((a, b) => String(b.date).localeCompare(String(a.date)));
 
   const list = combined.filter((e) => {
-    if (state.selectedDay && e.date !== state.selectedDay) return false;
-    if (!state.selectedDay && state.expScope === 'month' && !String(e.date || '').startsWith(monthPrefix)) return false;
+    if (state.journalPeriod === 'month' && !String(e.date || '').startsWith(curMonth)) return false;
+    if (state.journalPeriod === 'year' && !String(e.date || '').startsWith(curYear)) return false;
     if (accFilter !== 'ALL' && e.account !== accFilter) return false;
-    if (mode === 'CONFIRMED' && (e.isSub || !e.confirmed)) return false;
-    if (mode === 'SUBS' && !e.isSub) return false;
-    if (mode === 'SIM' && (e.isSub || e.confirmed)) return false;
+    if (catFilter === '__SUBS__' && !e.isSub) return false;
+    if (catFilter !== 'ALL' && catFilter !== '__SUBS__' && (e.isSub || e.category !== catFilter)) return false;
     if (!q) return true;
-    return `${e.label} ${e.category} ${e.account} ${e.date}`.toLowerCase().includes(q);
+    return `${e.label} ${e.category} ${fmtAccLabel(e.account)} ${e.date}`.toLowerCase().includes(q);
   });
 
-  const banner = $('selectedDayBanner');
-  if (state.selectedDay) {
-    const dayTotal = list.filter((x) => x.confirmed).reduce((s, x) => s + x.amount, 0);
-    const dueOnDay = buildSubOccurrencesForMonth(state.data?.subscriptions, state.calYear, state.calMonth)
-      .filter((s) => s.date === state.selectedDay && !s.paid);
-    const extraDue = dueOnDay.length ? ` • ⏳ À venir : ${dueOnDay.map((s) => `${s.label} (-${eur(s.amount)})`).join(', ')}` : '';
-    $('selectedDayText').textContent = `📅 ${fmtDayHuman(state.selectedDay)} — ${list.length} opération(s)${dayTotal > 0 ? ' • -' + eur(dayTotal) : ''}${extraDue}`;
-    banner.classList.remove('hidden');
-  } else {
-    banner.classList.add('hidden');
-  }
+  const total = list.reduce((s, x) => s + x.amount, 0);
+  $('journalSubLbl').textContent = `${list.length} opération(s) • Total : -${eur(total)}`;
 
-  $('journalSubLbl').textContent = state.selectedDay
-    ? `Détail du ${fmtDayHuman(state.selectedDay)}`
-    : (state.expScope === 'month'
-        ? `${list.length} opération(s) (achats + abos prélevés) sur ${$('calMonthLbl').textContent}`
-        : `${list.length} opération(s) au total — regroupées par jour`);
+  const sliced = list.slice(0, state.journalLimit);
+  $('journalTableBody').innerHTML = sliced.length
+    ? sliced.map((e) => {
+        const meta = e.isSub ? { icon: '🔄', color: '#8b5cf6' } : catInfo(e.category);
+        return `
+          <tr class="${e.isSub ? 'row-sub' : ''}">
+            <td style="white-space:nowrap;color:var(--muted);font-weight:600;">${esc(e.date)}</td>
+            <td><b>${e.isSub ? '🔄 ' : ''}${esc(e.label)}</b></td>
+            <td><span class="cat-pill" style="border-color:${meta.color}55;color:${meta.color};">${meta.icon} ${esc(e.isSub ? 'Charge fixe' : e.category)}</span></td>
+            <td class="muted">${esc(fmtAccLabel(e.account))}</td>
+            <td style="text-align:right;"><b class="tx-amount ${e.isSub ? 'sub-amt' : 'neg'}">-${eur(e.amount)}</b></td>
+            <td style="text-align:right;">
+              ${e.isSub
+                ? '<span class="muted" style="font-size:11px;">Auto</span>'
+                : `<div class="table-actions">
+                    <button type="button" class="btn-secondary btn-sm" data-edit-exp="${esc(e.id)}" title="Modifier">✏️</button>
+                    <button type="button" class="btn-danger btn-sm" data-del-exp="${esc(e.id)}" title="Supprimer">🗑️</button>
+                   </div>`}
+            </td>
+          </tr>`;
+      }).join('')
+    : '<tr><td colspan="6" class="empty-mini">Aucune opération sur ces filtres.</td></tr>';
 
-  if (!list.length) {
-    $('expensesList').innerHTML = '<div class="empty-mini">Aucune dépense ni abonnement prélevé sur cette date / ce filtre.</div>';
-    return;
-  }
-
-  const sliced = state.selectedDay ? list : list.slice(0, state.expLimit);
-  const groups = new Map();
-  sliced.forEach((e) => {
-    const k = e.date || 'Sans date';
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(e);
-  });
-
-  let html = '';
-  groups.forEach((items, dateIso) => {
-    const dayConfTotal = items.filter((i) => i.confirmed).reduce((s, i) => s + i.amount, 0);
-    const hasSub = items.some((i) => i.isSub);
-    const collapsed = !state.selectedDay && state.collapsedDays.has(dateIso);
-    html += `
-      <div class="day-group ${collapsed ? 'collapsed' : ''}" data-day-group="${esc(dateIso)}">
-        <div class="day-group-head" data-toggle-day="${esc(dateIso)}">
-          <span>${collapsed ? '▸' : '▾'} 📅 ${esc(fmtDayHuman(dateIso))} <span class="muted">(${items.length} op${items.length > 1 ? 's' : ''})</span> ${hasSub ? '<span class="sub-badge-pill">🔄 Abo</span>' : ''}</span>
-          <span class="${dayConfTotal > 0 ? 'tx-amount neg' : 'muted'}" style="font-size:13px;">${dayConfTotal > 0 ? '-' + eur(dayConfTotal) : 'Simulation'}</span>
-        </div>
-        <div class="day-group-body">
-          ${items.map((e) => e.isSub ? `
-            <div class="tx-item is-sub">
-              <div class="tx-left">
-                <span class="tx-title">🔄 ${esc(e.label)}</span>
-                <div class="tx-meta">
-                  <span class="sub-badge-pill">Abonnement prélevé • Auto</span>
-                  <span>🏷️ ${esc(e.category)}</span>
-                  <span>💳 ${esc(fmtAccLabel(e.account))}</span>
-                  <span>${e.cycleDays === 28 ? 'Cycle 28 jours' : 'Mensuel'}</span>
-                </div>
-              </div>
-              <div class="tx-right">
-                <span class="tx-amount sub-amt">-${eur(e.amount)}</span>
-              </div>
-            </div>` : `
-            <div class="tx-item">
-              <div class="tx-left">
-                <span class="tx-title">${esc(e.label)}</span>
-                <div class="tx-meta">
-                  <span>🏷️ ${esc(e.category)}</span>
-                  <span>💳 ${esc(fmtAccLabel(e.account))}</span>
-                  <span>${e.confirmed ? '✅ Confirmé' : '🧪 Simulation'}</span>
-                </div>
-              </div>
-              <div class="tx-right">
-                <span class="tx-amount ${e.confirmed ? 'neg' : 'sim'}">-${eur(e.amount)}</span>
-                <button class="btn-secondary btn-sm" data-edit-exp="${esc(e.id)}" title="Modifier">✏️</button>
-                <button class="btn-secondary btn-sm" data-toggle-exp="${esc(e.id)}" data-confirmed="${e.confirmed ? '1' : '0'}" title="Basculer Confirmé / Simulation">
-                  ${e.confirmed ? '🧪' : '✅'}
-                </button>
-                <button class="btn-danger btn-sm" data-del-exp="${esc(e.id)}" title="Supprimer">🗑️</button>
-              </div>
-            </div>`).join('')}
-        </div>
-      </div>`;
-  });
-
-  if (!state.selectedDay && list.length > state.expLimit) {
-    html += `<div class="load-more-wrap"><button class="btn-secondary btn-sm" id="btnLoadMoreExp">Afficher plus (${sliced.length} / ${list.length})</button></div>`;
-  }
-  $('expensesList').innerHTML = html;
+  $('journalLoadMore').innerHTML = list.length > state.journalLimit
+    ? `<button type="button" class="btn-secondary btn-sm" id="btnLoadMoreJournal">Afficher plus (${sliced.length} / ${list.length})</button>`
+    : '';
 }
 
+// SOUS-VUE 2C : ABONNEMENTS & TIMELINE 30 JOURS
+function renderSubscriptionsTab() {
+  const subs = state.data?.subscriptions || [];
+  const upcoming = getUpcomingSubs();
+  const k = state.data?.kpis || {};
+
+  $('subsKpiMonth').textContent = eur(k.abosMois);
+  $('subsKpiActiveCount').textContent = `${upcoming.length} actif(s) • ${subs.length - upcoming.length} en pause`;
+  $('subsKpiYear').textContent = eur(k.abosAn);
+
+  if (upcoming.length) {
+    const first = upcoming[0];
+    const dStr = first.nextDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
+    $('subsKpiNext').textContent = `${first.name} (${eur(first.debitAmount)})`;
+    $('subsKpiNextSub').textContent = `Le ${dStr} (J-${first.daysLeft}) • ${fmtAccLabel(first.account)}`;
+  } else {
+    $('subsKpiNext').textContent = '—';
+    $('subsKpiNextSub').textContent = 'Aucun prélèvement prévu';
+  }
+
+  const in30 = upcoming.filter((s) => s.daysLeft <= 31);
+  $('subsTimeline').innerHTML = in30.length
+    ? in30.map((s) => {
+        const dStr = s.nextDate.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: 'short' });
+        return `
+          <div class="mini-row is-sub">
+            <div class="mini-row-left">
+              <b>${catInfo(s.category).icon} ${esc(s.name)}</b>
+              <span class="muted">${dStr} • ${esc(fmtAccLabel(s.account))} • ${cycleLabel(s.cycleDays)}</span>
+            </div>
+            <div class="mini-row-right">
+              <span class="due-chip ${s.daysLeft <= 7 ? 'soon' : ''}">J-${s.daysLeft}</span>
+              <b class="tx-amount sub-amt">-${eur(s.debitAmount)}</b>
+            </div>
+          </div>`;
+      }).join('')
+    : '<div class="empty-mini">Aucun prélèvement dans les 30 prochains jours.</div>';
+
+  $('subsList').innerHTML = subs.length
+    ? subs.map((s) => {
+        const nextDt = s.active ? nextBillingDate(s).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : 'En pause';
+        const debitAmt = Number(s.amount || s.monthly || 0);
+        return `
+          <div class="sub-card ${s.active ? '' : 'paused'}">
+            <div class="sub-head">
+              <div>
+                <strong>${catInfo(s.category).icon} ${esc(s.name)}</strong>
+                <div class="muted">${esc(fmtAccLabel(s.account))} • ${cycleLabel(s.cycleDays)}</div>
+              </div>
+              <div style="display:flex;gap:5px;">
+                <button class="btn-sm ${s.active ? 'btn-emerald' : 'btn-secondary'}" data-toggle-sub="${esc(s.id)}" data-active="${s.active ? '1' : '0'}">
+                  ${s.active ? '🟢 Actif' : '⏸️ Pause'}
+                </button>
+                <button class="btn-secondary btn-sm" data-edit-sub="${esc(s.id)}" title="Modifier">✏️</button>
+                <button class="btn-danger btn-sm" data-del-sub="${esc(s.id)}" title="Supprimer">🗑️</button>
+              </div>
+            </div>
+            <div class="split-row split-between" style="align-items:baseline;">
+              <div class="sub-price">${eur(debitAmt)} <span class="muted">${s.cycleDays === 28 ? '/ 28j' : (s.cycleDays === 365 ? '/ an' : '/ mois')}</span></div>
+              <span class="muted">Prochain : <b>${nextDt}</b> • ${eur(s.yearly)}/an</span>
+            </div>
+          </div>`;
+      }).join('')
+    : '<div class="empty-mini">Aucun abonnement.</div>';
+}
+
+// ===== REVENUS, PATRIMOINE & VIREMENTS =====
 function renderIncomes() {
   const list = state.data?.incomes || [];
   $('incomesList').innerHTML = list.length
@@ -942,15 +1035,6 @@ function renderSimulator() {
     </svg>`;
 }
 
-function fmtAccLabel(name) {
-  const s = String(name || '');
-  if (s === 'SG **** 3234' || s.toUpperCase() === 'SG') return 'Société Générale';
-  if (s === 'BoursoBank' || s.toUpperCase() === 'BOURSO') return 'Boursorama';
-  if (s === 'PEA BoursoBank') return 'PEA · Boursorama';
-  if (s === 'Livret A') return 'Livret A · Société Générale';
-  return s;
-}
-
 function renderTransfers() {
   const accounts = state.data?.accounts || [];
   const opts = accounts.map((a) => `<option value="${esc(a.name)}">${esc(fmtAccLabel(a.name))} (${eur(a.balance)})</option>`).join('');
@@ -1007,7 +1091,7 @@ function updateTransferPreview() {
     ${esc(fmtAccLabel(toAcc.name))} : ${eur(toAcc.balance)} → <b>${eur(newTo)}</b>`;
 }
 
-// ===== MODALS HELPERS (AJOUT & ÉDITION) =====
+// ===== MODALS HELPERS =====
 function openModal(id) { $(id).classList.remove('hidden'); }
 function closeModal(id) { $(id).classList.add('hidden'); }
 
@@ -1030,16 +1114,14 @@ function openExpModal(presetDateOrItem) {
     $('expDate').value = e.date || todayIso();
     $('expAmount').value = e.amount;
     $('expLabel').value = e.label;
-    $('expCategory').value = e.category;
+    $('expCategory').value = CAT_META[e.category] ? e.category : 'Autre';
     $('expAccount').value = e.account;
-    $('expConfirmed').checked = e.confirmed;
   } else {
     $('expModalTitle').textContent = '💸 Nouvelle dépense';
     $('expEditId').value = '';
     $('expDate').value = typeof presetDateOrItem === 'string' && presetDateOrItem ? presetDateOrItem : todayIso();
     $('expAmount').value = '';
     $('expLabel').value = '';
-    $('expConfirmed').checked = true;
   }
   openModal('expenseModal');
 }
@@ -1068,22 +1150,22 @@ function openIncModal(item = null) {
 
 function openSubModal(sub = null) {
   if (sub) {
-    $('subModalTitle').textContent = '✏️ Modifier l\'abonnement';
+    $('subModalTitle').textContent = "✏️ Modifier l'abonnement";
     $('subEditId').value = sub.id;
     $('subName').value = sub.name;
-    $('subMonthly').value = sub.monthly;
-    $('subCycle').value = String(sub.cycleDays === 28 ? 28 : 30);
+    $('subMonthly').value = Number(sub.amount || sub.monthly || 0);
+    $('subCycle').value = String(sub.cycleDays === 28 ? 28 : (sub.cycleDays === 365 ? 365 : 30));
     $('subAccount').value = sub.account || 'BoursoBank';
-    $('subDay').value = sub.day || 1;
-    $('subCategory').value = sub.category || 'Services & Abonnements';
+    $('subAnchorDate').value = sub.anchorDate || todayIso();
+    $('subCategory').value = CAT_META[sub.category] ? sub.category : 'Tech & Outils';
   } else {
     $('subModalTitle').textContent = '🔄 Nouvel abonnement';
     $('subEditId').value = '';
     $('subName').value = '';
     $('subMonthly').value = '';
     $('subCycle').value = '30';
-    $('subDay').value = '1';
-    $('subCategory').value = 'Services & Abonnements';
+    $('subAnchorDate').value = todayIso();
+    $('subCategory').value = 'Sport & Santé';
   }
   openModal('subModal');
 }
@@ -1092,9 +1174,9 @@ function exportCsv() {
   const d = state.data;
   if (!d) return showToast('Aucune donnée à exporter.', 'err');
   const rows = [['Type', 'Date', 'Libelle', 'Categorie', 'Compte', 'Montant_EUR', 'Statut']];
-  (d.expenses || []).forEach((e) => rows.push(['Depense', e.date, e.label, e.category, e.account, (-e.amount).toFixed(2), e.status]));
-  (d.incomes || []).forEach((i) => rows.push(['Revenu', i.date, i.label, i.category, i.account, i.amount.toFixed(2), i.status]));
-  (d.transfers || []).forEach((t) => rows.push(['Virement', t.date, `${t.from} -> ${t.to}`, t.note, t.from, t.amount.toFixed(2), t.status]));
+  (d.expenses || []).filter((e) => e.confirmed).forEach((e) => rows.push(['Depense', e.date, e.label, e.category, fmtAccLabel(e.account), (-e.amount).toFixed(2), e.status]));
+  (d.incomes || []).forEach((i) => rows.push(['Revenu', i.date, i.label, i.category, fmtAccLabel(i.account), i.amount.toFixed(2), i.status]));
+  (d.transfers || []).forEach((t) => rows.push(['Virement', t.date, `${fmtAccLabel(t.from)} -> ${fmtAccLabel(t.to)}`, t.note, fmtAccLabel(t.from), t.amount.toFixed(2), t.status]));
   const csv = '\uFEFF' + rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
@@ -1105,21 +1187,30 @@ function exportCsv() {
   showToast('📥 Export CSV téléchargé', 'ok');
 }
 
+async function deleteExpenseById(id) {
+  if (!confirm('Supprimer cette dépense ?')) return;
+  try {
+    await apiPost({ action: 'delete_expense', id });
+    showToast('🗑️ Dépense supprimée', 'ok');
+    await loadAll(true);
+  } catch (err) { showToast('❌ ' + err.message, 'err'); }
+}
+
 // ===== EVENTS =====
 $('navTabs').addEventListener('click', (e) => { const b = e.target.closest('.nav-tab'); if (b) switchView(b.dataset.view); });
 $('mobileNavTabs').addEventListener('click', (e) => { const b = e.target.closest('.nav-tab'); if (b) switchView(b.dataset.view); });
+$('expSubTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-exp-sub]'); if (b) switchExpSub(b.dataset.expSub); });
 
 $('btnQuickExpense').addEventListener('click', () => openExpModal());
 $('btnQuickExpenseMob').addEventListener('click', () => openExpModal());
 $('btnAddExpense2').addEventListener('click', () => openExpModal(state.selectedDay));
-$('btnAddForDay').addEventListener('click', () => openExpModal(state.selectedDay));
-$('btnClearDay').addEventListener('click', () => { state.selectedDay = null; renderExpenses(); });
-
 $('btnCockpitIncome').addEventListener('click', () => openIncModal());
 $('btnAddIncome').addEventListener('click', () => openIncModal());
 $('btnCockpitReconcile').addEventListener('click', () => openReconcileModal());
 $('btnAddSub').addEventListener('click', () => openSubModal());
-$('btnGoExpenses').addEventListener('click', () => switchView('expenses'));
+$('btnAddSub2').addEventListener('click', () => openSubModal());
+$('btnGoExpenses').addEventListener('click', () => { switchView('expenses'); switchExpSub('journal'); });
+$('btnGoSubs').addEventListener('click', () => { switchView('expenses'); switchExpSub('subs'); });
 $('btnExportCsv').addEventListener('click', exportCsv);
 
 const openSettings = () => {
@@ -1132,7 +1223,7 @@ $('btnRefreshMob').addEventListener('click', () => loadAll(false));
 $('btnSettings').addEventListener('click', openSettings);
 $('btnSettingsMob').addEventListener('click', openSettings);
 
-// Synchronisation survol des 3 KPIs du haut avec fusion des arcs du Grand Donut
+// KPI Hover -> Fusion des arcs du Grand Donut
 document.querySelectorAll('.hero-card[data-kpi-group]').forEach((card) => {
   card.addEventListener('mouseenter', () => {
     if (state.donutMode !== 'funds' || !donutFocusCtrl) return;
@@ -1143,7 +1234,6 @@ document.querySelectorAll('.hero-card[data-kpi-group]').forEach((card) => {
   });
 });
 
-// Switch Grand Donut (Mes Fonds <-> Dépenses du mois)
 $('donutModeSwitch').addEventListener('click', (e) => {
   const b = e.target.closest('[data-donut-mode]');
   if (!b) return;
@@ -1151,47 +1241,89 @@ $('donutModeSwitch').addEventListener('click', (e) => {
   renderGrandDonut();
 });
 
+// Calendrier + panneau contextuel
 $('calPrev').addEventListener('click', () => {
   state.calMonth -= 1;
   if (state.calMonth < 0) { state.calMonth = 11; state.calYear -= 1; }
   state.selectedDay = null;
-  renderExpenses();
+  renderCalendarAndAnalysis();
 });
 $('calNext').addEventListener('click', () => {
   state.calMonth += 1;
   if (state.calMonth > 11) { state.calMonth = 0; state.calYear += 1; }
   state.selectedDay = null;
-  renderExpenses();
+  renderCalendarAndAnalysis();
 });
 $('calToday').addEventListener('click', () => {
   const n = new Date();
   state.calYear = n.getFullYear();
   state.calMonth = n.getMonth();
   state.selectedDay = null;
-  state.expScope = 'month';
-  renderExpenses();
+  renderCalendarAndAnalysis();
 });
 $('calGrid').addEventListener('click', (e) => {
   const cell = e.target.closest('[data-cal-day]');
   if (!cell) return;
   const iso = cell.dataset.calDay;
   state.selectedDay = state.selectedDay === iso ? null : iso;
-  renderExpenses();
+  renderCalendarAndAnalysis();
 });
-$('scopeMonth').addEventListener('click', () => { state.expScope = 'month'; state.selectedDay = null; state.expLimit = 30; renderExpenses(); });
-$('scopeAll').addEventListener('click', () => { state.expScope = 'all'; state.selectedDay = null; state.expLimit = 30; renderExpenses(); });
 
+$('calSidePanel').addEventListener('click', async (e) => {
+  if (e.target.closest('#btnSideAddDay')) { openExpModal(state.selectedDay); return; }
+  if (e.target.closest('#btnSideReset')) { state.selectedDay = null; renderCalendarAndAnalysis(); return; }
+  const jumpCat = e.target.closest('[data-jump-cat]');
+  if (jumpCat) {
+    $('expFilterCategory').value = jumpCat.dataset.jumpCat;
+    $('expSearch').value = '';
+    state.journalPeriod = 'month';
+    switchExpSub('journal');
+    renderJournal();
+    return;
+  }
+  const ed = e.target.closest('[data-edit-exp]');
+  if (ed) {
+    const item = (state.data?.expenses || []).find((x) => x.id === ed.dataset.editExp);
+    if (item) openExpModal(item);
+    return;
+  }
+  const del = e.target.closest('[data-del-exp]');
+  if (del) await deleteExpenseById(del.dataset.delExp);
+});
+
+// Journal complet
+$('journalPeriodSwitch').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-j-period]');
+  if (!b) return;
+  state.journalPeriod = b.dataset.jPeriod;
+  state.journalLimit = 40;
+  renderJournal();
+});
+$('expSearch').addEventListener('input', (e) => {
+  if (e.target.hasAttribute('readonly')) { e.target.value = ''; return; }
+  renderJournal();
+});
+$('expFilterCategory').addEventListener('change', renderJournal);
+$('expFilterAccount').addEventListener('change', renderJournal);
+$('journalTableBody').addEventListener('click', async (e) => {
+  const ed = e.target.closest('[data-edit-exp]');
+  if (ed) {
+    const item = (state.data?.expenses || []).find((x) => x.id === ed.dataset.editExp);
+    if (item) openExpModal(item);
+    return;
+  }
+  const del = e.target.closest('[data-del-exp]');
+  if (del) await deleteExpenseById(del.dataset.delExp);
+});
+$('journalLoadMore').addEventListener('click', (e) => {
+  if (e.target.closest('#btnLoadMoreJournal')) { state.journalLimit += 40; renderJournal(); }
+});
+
+// Formulaires
 $('recAccount').addEventListener('change', () => {
   const acc = (state.data?.accounts || []).find((a) => a.id === $('recAccount').value);
   if (acc) $('recBalance').value = acc.balance;
 });
-
-$('expSearch').addEventListener('input', (e) => {
-  if (e.target.hasAttribute('readonly')) { e.target.value = ''; return; }
-  renderExpenses();
-});
-$('expFilterAccount').addEventListener('change', renderExpenses);
-$('expFilterStatus').addEventListener('change', renderExpenses);
 $('simMonthly').addEventListener('input', renderSimulator);
 $('simYears').addEventListener('input', renderSimulator);
 $('simStrategy').addEventListener('change', renderSimulator);
@@ -1213,7 +1345,7 @@ $('expenseForm').addEventListener('submit', async (e) => {
       label: $('expLabel').value,
       category: $('expCategory').value,
       account: $('expAccount').value,
-      confirmed: $('expConfirmed').checked
+      confirmed: true
     });
     closeModal('expenseModal');
     showToast(editId ? '✅ Dépense modifiée !' : '✅ Dépense enregistrée !', 'ok');
@@ -1234,9 +1366,8 @@ $('subForm').addEventListener('submit', async (e) => {
       monthly: $('subMonthly').value,
       cycleDays: Number($('subCycle').value),
       account: $('subAccount').value,
-      day: Number($('subDay').value),
-      category: $('subCategory').value,
-      anchorDate: todayIso()
+      anchorDate: $('subAnchorDate').value || todayIso(),
+      category: $('subCategory').value
     });
     closeModal('subModal');
     showToast(editId ? '✅ Abonnement modifié !' : '✅ Abonnement ajouté !', 'ok');
@@ -1323,42 +1454,6 @@ $('subsList').addEventListener('click', async (e) => {
       showToast('🗑️ Abonnement supprimé', 'ok');
       await loadAll(true);
     } catch (err) { showToast('❌ ' + err.message, 'err'); del.disabled = false; }
-  }
-});
-
-$('expensesList').addEventListener('click', async (e) => {
-  if (e.target.closest('#btnLoadMoreExp')) { state.expLimit += 30; renderExpenses(); return; }
-  const dayToggle = e.target.closest('[data-toggle-day]');
-  if (dayToggle) {
-    const k = dayToggle.dataset.toggleDay;
-    if (state.collapsedDays.has(k)) state.collapsedDays.delete(k); else state.collapsedDays.add(k);
-    renderExpenses();
-    return;
-  }
-  const ed = e.target.closest('[data-edit-exp]');
-  if (ed) {
-    const item = (state.data?.expenses || []).find((x) => x.id === ed.dataset.editExp);
-    if (item) openExpModal(item);
-    return;
-  }
-  const tBtn = e.target.closest('[data-toggle-exp]');
-  if (tBtn) {
-    tBtn.disabled = true;
-    try {
-      await apiPost({ action: 'update_expense_status', id: tBtn.dataset.toggleExp, confirmed: tBtn.dataset.confirmed !== '1' });
-      showToast('✅ Statut modifié', 'ok');
-      await loadAll(true);
-    } catch (err) { showToast('❌ ' + err.message, 'err'); tBtn.disabled = false; }
-    return;
-  }
-  const dBtn = e.target.closest('[data-del-exp]');
-  if (dBtn && confirm('Supprimer cette dépense ?')) {
-    dBtn.disabled = true;
-    try {
-      await apiPost({ action: 'delete_expense', id: dBtn.dataset.delExp });
-      showToast('🗑️ Dépense supprimée', 'ok');
-      await loadAll(true);
-    } catch (err) { showToast('❌ ' + err.message, 'err'); dBtn.disabled = false; }
   }
 });
 
