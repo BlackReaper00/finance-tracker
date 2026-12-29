@@ -165,6 +165,17 @@ function renderAll() {
   $('statAchats').textContent = eur(varMois);
   $('statMarge').textContent = eur(marge);
 
+  const nowCur = new Date();
+  const curMonthPrefix = `${nowCur.getFullYear()}-${String(nowCur.getMonth() + 1).padStart(2, '0')}`;
+  const monthIn = (d.incomes || [])
+    .filter((i) => i.received && String(i.date || '').startsWith(curMonthPrefix))
+    .reduce((s, i) => s + Number(i.amount || 0), 0);
+  const monthNet = Math.round((monthIn - usedMonth) * 100) / 100;
+  $('cockpitMonthIn').textContent = monthIn > 0 ? `+${eur(monthIn)}` : '0,00 €';
+  const netEl = $('cockpitMonthNet');
+  netEl.textContent = `${monthNet > 0 ? '+' : ''}${eur(monthNet)}`;
+  netEl.style.color = monthNet > 0 ? '#34d399' : (monthNet < 0 ? '#f87171' : 'var(--text)');
+
   renderGrandDonut();
   renderCockpitBottom();
   renderExpensesSection();
@@ -493,26 +504,39 @@ function cycleLabel(days) {
 }
 
 function renderCockpitBottom() {
-  const upcoming = getUpcomingSubs();
-  if (upcoming.length) {
-    const s = upcoming[0];
-    const dStr = s.nextDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
-    $('nextBillHighlight').innerHTML = `
-      <div class="mini-row is-sub">
+  const upcoming = getUpcomingSubs().slice(0, 2);
+  const pendingIncs = (state.data?.incomes || []).filter((i) => !i.received).slice(0, 2);
+  const futureRows = [
+    ...pendingIncs.map((inc) => `
+      <div class="mini-row is-inc" style="border-style:dashed;">
         <div class="mini-row-left">
-          <b>🔄 ${esc(s.name)}</b>
-          <span class="muted">${esc(fmtAccLabel(s.account))} • le ${dStr} (${cycleLabel(s.cycleDays)})</span>
+          <b>💰 ${esc(inc.label)}</b>
+          <span class="muted">⏳ ${esc(inc.status)} • ${esc(fmtAccLabel(inc.account))}</span>
         </div>
         <div class="mini-row-right">
-          <span class="due-chip ${s.daysLeft <= 7 ? 'soon' : ''}">J-${s.daysLeft}</span>
-          <b class="tx-amount sub-amt" style="font-size:14px;">-${eur(s.debitAmount)}</b>
+          <b class="tx-amount pos" style="font-size:13.5px;">+${eur(inc.amount)}</b>
         </div>
-      </div>`;
-  } else {
-    $('nextBillHighlight').innerHTML = '<div class="empty-mini" style="padding:12px;">Aucun abonnement actif.</div>';
-  }
+      </div>`),
+    ...upcoming.map((s) => {
+      const dStr = s.nextDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
+      return `
+        <div class="mini-row is-sub" style="border-style:dashed;">
+          <div class="mini-row-left">
+            <b>🔄 ${esc(s.name)}</b>
+            <span class="muted">${esc(fmtAccLabel(s.account))} • le ${dStr} (${cycleLabel(s.cycleDays)})</span>
+          </div>
+          <div class="mini-row-right">
+            <span class="due-chip ${s.daysLeft <= 7 ? 'soon' : ''}">J-${s.daysLeft}</span>
+            <b class="tx-amount sub-amt" style="font-size:13.5px;">-${eur(s.debitAmount)}</b>
+          </div>
+        </div>`;
+    })
+  ];
+  $('nextBillHighlight').innerHTML = futureRows.length
+    ? futureRows.join('')
+    : '<div class="empty-mini" style="padding:10px;">Aucune opération à venir.</div>';
 
-  // 5 dernières opérations réelles (sans simulations)
+  // 4 dernières opérations réelles (sans simulations)
   const feed = [];
   (state.data?.expenses || []).filter((e) => e.confirmed).forEach((e) => {
     feed.push({ date: e.date, kind: 'exp', title: `${catInfo(e.category).icon} ${e.label}`, meta: `${e.date} • ${fmtAccLabel(e.account)}`, amount: -e.amount });
@@ -528,7 +552,7 @@ function renderCockpitBottom() {
   });
 
   feed.sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  const top = feed.slice(0, 5);
+  const top = feed.slice(0, 4);
   $('recentTxList').innerHTML = top.length
     ? top.map((item) => {
         const rowCls = item.kind === 'sub' ? 'is-sub' : item.kind === 'inc' ? 'is-inc' : item.kind === 'tr' ? 'is-tr' : '';

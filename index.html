@@ -137,7 +137,7 @@
           </div>
         </div>
 
-        <!-- ÉTAGE 3 : SOUS LE DONUT — BUDGET BICOLORE + ACTIVITÉ RÉCENTE -->
+        <!-- ÉTAGE 3 : SOUS LE DONUT — BUDGET DU MOIS + FIL D'ACTIVITÉ UNIFIÉ (À VENIR / PASSÉES) -->
         <div class="panel-grid">
           <div class="panel">
             <div class="panel-head">
@@ -161,21 +161,28 @@
               <span><i class="dot-inline free"></i> Marge : <b id="statMarge">—</b></span>
             </div>
 
-            <div class="next-bill-head">
-              <span class="mini-section-title" style="margin:0;">Prochain prélèvement</span>
-              <button class="link-btn" id="btnGoSubs" type="button">Gérer mes abos →</button>
+            <div class="stats-mini-grid" style="grid-template-columns:repeat(2,1fr);margin-top:14px;">
+              <div><span class="muted">💰 Entrées du mois</span><b id="cockpitMonthIn" style="color:#34d399;">—</b></div>
+              <div><span class="muted">⚖️ Solde net du mois</span><b id="cockpitMonthNet">—</b></div>
             </div>
-            <div id="nextBillHighlight"></div>
           </div>
 
           <div class="panel">
             <div class="panel-head">
               <div>
-                <h2>🧾 Dernières opérations</h2>
-                <p class="panel-sub">5 dernières opérations réelles</p>
+                <h2>🧾 Opérations & Échéances</h2>
+                <p class="panel-sub">À venir au-dessus, dernières opérations en dessous</p>
               </div>
-              <button class="btn-secondary btn-sm" id="btnGoExpenses">Voir tout →</button>
+              <div style="display:flex;gap:6px;">
+                <button class="btn-secondary btn-sm" id="btnGoSubs">Abos →</button>
+                <button class="btn-secondary btn-sm" id="btnGoExpenses">Voir tout →</button>
+              </div>
             </div>
+
+            <div class="mini-section-title">⏳ Futures opérations</div>
+            <div id="nextBillHighlight" class="mini-list"></div>
+
+            <div class="feed-divider"><span>Dernières opérations</span></div>
             <div id="recentTxList" class="mini-list"></div>
           </div>
         </div>
