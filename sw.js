@@ -1,4 +1,4 @@
-const CACHE = 'finance-tracker-v8';
+const CACHE = 'finance-tracker-v9';
 const ASSETS = ['./', './index.html', './style.css', './app.js', './manifest.json', './icon-192.png', './logo.png'];
 
 self.addEventListener('install', (e) => {

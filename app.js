@@ -171,14 +171,14 @@ function renderGrandDonut() {
     // Ligne 2 (Épargne & Invest / Capital) : Livret A         | PEA
     slices = [
       { id: 'SG', group: 'liquid', name: 'Société Générale', sub: 'Compte Courant • **** 3234', value: Math.max(0, Number(k.sgSolde || 0)), color: '#f59e0b', accId: 'SG' },
-      { id: 'BOURSO', group: 'liquid', name: 'BoursoBank', sub: 'Compte Courant • Principal', value: Math.max(0, Number(k.boursoSolde || 0)), color: '#3b82f6', accId: 'BOURSO' },
+      { id: 'BOURSO', group: 'liquid', name: 'Boursorama', sub: 'Compte Courant • Principal', value: Math.max(0, Number(k.boursoSolde || 0)), color: '#3b82f6', accId: 'BOURSO' },
       { id: 'LIVRET_A', group: 'invest', name: 'Livret A', sub: 'Société Générale • 1,7 % net', value: Math.max(0, Number(k.livretASolde || 0)), color: '#10b981', accId: 'LIVRET_A' },
       peaTitles > 0
-        ? { id: 'PEA', group: 'invest', name: 'PEA — Espèces', sub: 'BoursoBank • Cash disponible', value: Math.max(0, peaCash), color: '#8b5cf6', accId: 'PEA' }
-        : { id: 'PEA', group: 'invest', name: 'PEA', sub: 'BoursoBank • Bourse & ETF', value: Math.max(0, Number(k.peaSolde || 0)), color: '#8b5cf6', accId: 'PEA' }
+        ? { id: 'PEA', group: 'invest', name: 'PEA — Espèces', sub: 'Boursorama • Cash disponible', value: Math.max(0, peaCash), color: '#8b5cf6', accId: 'PEA' }
+        : { id: 'PEA', group: 'invest', name: 'PEA', sub: 'Boursorama • Bourse & ETF', value: Math.max(0, Number(k.peaSolde || 0)), color: '#8b5cf6', accId: 'PEA' }
     ];
     if (peaTitles > 0) {
-      slices.push({ id: 'PEA_ETF', group: 'invest', name: 'PEA — Titres ETF', sub: 'BoursoBank • Cours live', value: peaTitles, color: '#ec4899', accId: null });
+      slices.push({ id: 'PEA_ETF', group: 'invest', name: 'PEA — Titres ETF', sub: 'Boursorama • Cours live', value: peaTitles, color: '#ec4899', accId: null });
     }
   } else {
     const now = new Date();
@@ -437,7 +437,7 @@ function renderSubscriptions() {
           </div>
         </div>
         <div class="sub-price">${eur(s.monthly)} <span class="muted">${s.cycleDays === 28 ? '/ 28 jours' : '/ mois'}</span></div>
-        <div class="muted">${esc(s.account)} • Le ${esc(s.day || '—')} • ${eur(s.yearly)}/an</div>
+        <div class="muted">${esc(fmtAccLabel(s.account))} • Le ${esc(s.day || '—')} • ${eur(s.yearly)}/an</div>
       </div>`).join('')
     : '<div class="empty-mini">Aucun abonnement.</div>';
 }
@@ -748,7 +748,7 @@ function renderIncomes() {
           <div class="tx-meta">
             <span>📅 ${esc(inc.date)}</span>
             <span>🏷️ ${esc(inc.category)}</span>
-            <span>💳 ${esc(inc.account)}</span>
+            <span>💳 ${esc(fmtAccLabel(inc.account))}</span>
             <span>${inc.received ? '🟢 Encaissé' : '⏳ ' + esc(inc.status)}</span>
           </div>
         </div>
@@ -853,7 +853,8 @@ function renderSimulator() {
 function fmtAccLabel(name) {
   const s = String(name || '');
   if (s === 'SG **** 3234' || s.toUpperCase() === 'SG') return 'Société Générale';
-  if (s === 'PEA BoursoBank') return 'PEA · BoursoBank';
+  if (s === 'BoursoBank' || s.toUpperCase() === 'BOURSO') return 'Boursorama';
+  if (s === 'PEA BoursoBank') return 'PEA · Boursorama';
   if (s === 'Livret A') return 'Livret A · Société Générale';
   return s;
 }
@@ -876,7 +877,7 @@ function renderTransfers() {
     ? list.map((t) => `
       <div class="tx-item">
         <div class="tx-left">
-          <span class="tx-title">${esc(t.from)} → ${esc(t.to)}</span>
+          <span class="tx-title">${esc(fmtAccLabel(t.from))} → ${esc(fmtAccLabel(t.to))}</span>
           <div class="tx-meta"><span>📅 ${esc(t.date)}</span><span>📝 ${esc(t.note)}</span><span>🟢 ${esc(t.status)}</span></div>
         </div>
         <div class="tx-right">
@@ -902,7 +903,7 @@ function updateTransferPreview() {
   }
   if (amt <= 0) {
     box.className = 'sim-preview';
-    box.innerHTML = `Disponible max sur <b>${esc(fromAcc.name)}</b> : <b>${eur(fromAcc.available)}</b> (seuil min. ${eur(fromAcc.minThreshold)}).`;
+    box.innerHTML = `Disponible max sur <b>${esc(fmtAccLabel(fromAcc.name))}</b> : <b>${eur(fromAcc.available)}</b> (seuil min. ${eur(fromAcc.minThreshold)}).`;
     return;
   }
   const newFrom = fromAcc.balance - amt;
@@ -910,8 +911,8 @@ function updateTransferPreview() {
   const ok = newFrom >= fromAcc.minThreshold;
   box.className = 'sim-preview ' + (ok ? 'ok' : 'err');
   box.innerHTML = `${ok ? '🟢 Virement autorisé (seuils respectés)' : '🔴 Attention : seuil minimum dépassé !'}<br>
-    ${esc(fromAcc.name)} : ${eur(fromAcc.balance)} → <b>${eur(newFrom)}</b><br>
-    ${esc(toAcc.name)} : ${eur(toAcc.balance)} → <b>${eur(newTo)}</b>`;
+    ${esc(fmtAccLabel(fromAcc.name))} : ${eur(fromAcc.balance)} → <b>${eur(newFrom)}</b><br>
+    ${esc(fmtAccLabel(toAcc.name))} : ${eur(toAcc.balance)} → <b>${eur(newTo)}</b>`;
 }
 
 // ===== MODALS HELPERS (AJOUT & ÉDITION) =====
