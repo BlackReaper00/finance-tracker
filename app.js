@@ -35,7 +35,10 @@ const state = {
 
 const $ = (id) => document.getElementById(id);
 const eur = (n) => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(Number(n || 0));
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 function getApiUrl() { return (localStorage.getItem(STORAGE.URL) || DEFAULT_API_URL || '').trim(); }
 function getApiToken() { return (localStorage.getItem(STORAGE.TOKEN) || '').trim(); }
@@ -508,26 +511,26 @@ function renderCockpitBottom() {
   const pendingIncs = (state.data?.incomes || []).filter((i) => !i.received).slice(0, 2);
   const futureRows = [
     ...pendingIncs.map((inc) => `
-      <div class="mini-row is-inc" style="border-style:dashed;">
+      <div class="mini-row is-inc is-future">
         <div class="mini-row-left">
           <b>💰 ${esc(inc.label)}</b>
           <span class="muted">⏳ ${esc(inc.status)} • ${esc(fmtAccLabel(inc.account))}</span>
         </div>
         <div class="mini-row-right">
-          <b class="tx-amount pos" style="font-size:13.5px;">+${eur(inc.amount)}</b>
+          <b class="tx-amount pos">+${eur(inc.amount)}</b>
         </div>
       </div>`),
     ...upcoming.map((s) => {
       const dStr = s.nextDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
       return `
-        <div class="mini-row is-sub" style="border-style:dashed;">
+        <div class="mini-row is-sub is-future">
           <div class="mini-row-left">
             <b>🔄 ${esc(s.name)}</b>
             <span class="muted">${esc(fmtAccLabel(s.account))} • le ${dStr} (${cycleLabel(s.cycleDays)})</span>
           </div>
           <div class="mini-row-right">
             <span class="due-chip ${s.daysLeft <= 7 ? 'soon' : ''}">J-${s.daysLeft}</span>
-            <b class="tx-amount sub-amt" style="font-size:13.5px;">-${eur(s.debitAmount)}</b>
+            <b class="tx-amount sub-amt">-${eur(s.debitAmount)}</b>
           </div>
         </div>`;
     })
@@ -555,7 +558,7 @@ function renderCockpitBottom() {
   const top = feed.slice(0, 4);
   $('recentTxList').innerHTML = top.length
     ? top.map((item) => {
-        const rowCls = item.kind === 'sub' ? 'is-sub' : item.kind === 'inc' ? 'is-inc' : item.kind === 'tr' ? 'is-tr' : '';
+        const rowCls = item.kind === 'sub' ? 'is-sub' : item.kind === 'inc' ? 'is-inc' : item.kind === 'tr' ? 'is-tr' : 'is-exp';
         const amtCls = item.kind === 'sub' ? 'sub-amt' : item.kind === 'inc' ? 'pos' : item.kind === 'tr' ? 'tr-amt' : 'neg';
         const sign = item.kind === 'inc' ? '+' : item.kind === 'tr' ? '' : '-';
         return `
@@ -565,7 +568,7 @@ function renderCockpitBottom() {
               <span class="muted">${esc(item.meta)}</span>
             </div>
             <div class="mini-row-right">
-              <b class="tx-amount ${amtCls}" style="font-size:13.5px;">${sign}${eur(Math.abs(item.amount))}</b>
+              <b class="tx-amount ${amtCls}">${sign}${eur(Math.abs(item.amount))}</b>
             </div>
           </div>`;
       }).join('')
@@ -745,11 +748,11 @@ function renderCalendarAndAnalysis() {
           <span class="cal-badges">${totalCount > 1 ? `<span class="cal-count">×${totalCount}</span>` : ''}</span>
         </div>
         <div class="cal-pills">
-          ${incAmt > 0 ? `<div class="cal-inc-pill">+${fmtCompactEur(incAmt)}</div>` : ''}
-          ${incAmt === 0 && pendIncAmt > 0 ? `<div class="cal-inc-pill pending">⏳ +${fmtCompactEur(pendIncAmt)}</div>` : ''}
-          ${paidSubAmt > 0 ? `<div class="cal-sub-pill">🔄 -${fmtCompactEur(paidSubAmt)}</div>` : ''}
-          ${paidSubAmt === 0 && dueSubAmt > 0 ? `<div class="cal-sub-pill due">⏳ ${fmtCompactEur(dueSubAmt)}</div>` : ''}
-          ${purchAmt > 0 ? `<div class="cal-amt">-${fmtCompactEur(purchAmt)}</div>` : ''}
+          ${incAmt > 0 ? `<div class="cal-pill is-inc">+${fmtCompactEur(incAmt)}</div>` : ''}
+          ${incAmt === 0 && pendIncAmt > 0 ? `<div class="cal-pill is-inc pending">⏳ +${fmtCompactEur(pendIncAmt)}</div>` : ''}
+          ${paidSubAmt > 0 ? `<div class="cal-pill is-sub">🔄 -${fmtCompactEur(paidSubAmt)}</div>` : ''}
+          ${paidSubAmt === 0 && dueSubAmt > 0 ? `<div class="cal-pill is-sub pending">⏳ -${fmtCompactEur(dueSubAmt)}</div>` : ''}
+          ${purchAmt > 0 ? `<div class="cal-pill is-exp ${heat}">-${fmtCompactEur(purchAmt)}</div>` : ''}
         </div>
       </button>`;
   }
@@ -768,12 +771,17 @@ function renderCalendarAndAnalysis() {
     const daySubs = info ? info.subs : [];
     const dayPurch = info ? info.purchases : [];
     const dayIn = info ? info.incAmt : 0;
-    const dayOut = info ? (info.purchaseAmt + info.paidSubAmt) : 0;
+    const dayPurchAmt = info ? info.purchaseAmt : 0;
+    const daySubAmt = info ? info.paidSubAmt : 0;
+    const dayOut = Math.round((dayPurchAmt + daySubAmt) * 100) / 100;
 
     sideTitle.textContent = `📅 ${fmtDayHuman(state.selectedDay)}`;
     const parts = [];
     if (dayIn > 0) parts.push(`Entrées : +${eur(dayIn)}`);
-    if (dayOut > 0) parts.push(`Sorties : -${eur(dayOut)}`);
+    if (dayOut > 0) {
+      const detail = dayPurchAmt > 0 && daySubAmt > 0 ? ` (Achats -${eur(dayPurchAmt)} • Fixes -${eur(daySubAmt)})` : '';
+      parts.push(`Sorties : -${eur(dayOut)}${detail}`);
+    }
     sideSub.textContent = parts.length ? parts.join(' • ') : 'Aucune opération enregistrée ce jour';
     sideActs.innerHTML = `
       <button type="button" class="btn-emerald btn-sm" id="btnSideAddInc">+ Revenu</button>
@@ -805,7 +813,7 @@ function renderCalendarAndAnalysis() {
           </div>
         </div>`),
       ...dayPurch.map((item) => `
-        <div class="mini-row">
+        <div class="mini-row is-exp">
           <div class="mini-row-left">
             <b>${catInfo(item.category).icon} ${esc(item.label)}</b>
             <span class="muted">${esc(item.category)} • ${esc(fmtAccLabel(item.account))}</span>
@@ -869,7 +877,7 @@ function renderCalendarAndAnalysis() {
     const topHtml = top3.length
       ? `<div class="mini-section-title" style="margin-top:16px;">Top achats du mois</div>
          <div class="mini-list">${top3.map((e) => `
-          <div class="mini-row">
+          <div class="mini-row is-exp">
             <div class="mini-row-left">
               <b>${catInfo(e.category).icon} ${esc(e.label)}</b>
               <span class="muted">${esc(e.date)} • ${esc(fmtAccLabel(e.account))}</span>
@@ -933,9 +941,9 @@ function renderJournal() {
         if (e.isIncome) {
           return `
             <tr class="row-inc">
-              <td style="white-space:nowrap;color:var(--muted);font-weight:600;">${esc(e.date)}</td>
-              <td><b>💰 ${esc(e.label)}</b>${e.source ? `<div class="muted" style="font-size:11.5px;">${esc(e.source)}</div>` : ''}</td>
-              <td><span class="cat-pill" style="border-color:#10b98166;color:#34d399;">${e.received ? '🟢 Revenu encaissé' : '⏳ ' + esc(e.status)}</span></td>
+              <td class="col-date">${esc(e.date)}</td>
+              <td><b>${esc(e.label)}</b>${e.source ? `<div class="muted" style="font-size:11.5px;">${esc(e.source)}</div>` : ''}</td>
+              <td><span class="cat-pill" style="border-color:#10b98166;color:#34d399;">${e.received ? '💰 Revenu encaissé' : '⏳ ' + esc(e.status)}</span></td>
               <td class="muted">${esc(fmtAccLabel(e.account))}</td>
               <td style="text-align:right;"><b class="tx-amount ${e.received ? 'pos' : 'sim'}">+${eur(e.amount)}</b></td>
               <td style="text-align:right;">
@@ -951,9 +959,9 @@ function renderJournal() {
         }
         const meta = e.isSub ? { icon: '🔄', color: '#8b5cf6' } : catInfo(e.category);
         return `
-          <tr class="${e.isSub ? 'row-sub' : ''}">
-            <td style="white-space:nowrap;color:var(--muted);font-weight:600;">${esc(e.date)}</td>
-            <td><b>${e.isSub ? '🔄 ' : ''}${esc(e.label)}</b></td>
+          <tr class="${e.isSub ? 'row-sub' : 'row-exp'}">
+            <td class="col-date">${esc(e.date)}</td>
+            <td><b>${esc(e.label)}</b></td>
             <td><span class="cat-pill" style="border-color:${meta.color}55;color:${meta.color};">${meta.icon} ${esc(e.isSub ? 'Charge fixe' : e.category)}</span></td>
             <td class="muted">${esc(fmtAccLabel(e.account))}</td>
             <td style="text-align:right;"><b class="tx-amount ${e.isSub ? 'sub-amt' : 'neg'}">-${eur(e.amount)}</b></td>
