@@ -1,5 +1,5 @@
-const CACHE = 'finance-tracker-v26';
-const ASSETS = ['./', './index.html', './style.css?v=26', './app.js?v=26', './manifest.json', './icon-192.png', './logo.png'];
+const CACHE = 'finance-tracker-v27';
+const ASSETS = ['./', './index.html', './style.css?v=27', './app.js?v=27', './manifest.json', './icon-192.png', './logo.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)));

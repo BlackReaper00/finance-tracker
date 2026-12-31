@@ -114,12 +114,12 @@ html, body {
 .page-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
 /* ===== ÉTAGE 1 : 3 HERO KPIs SYNCHRONISÉS AVEC LE DONUT ===== */
-#view-cockpit.active { min-height: calc(100vh - 64px); gap: 22px; }
+#view-cockpit.active { min-height: calc(100vh - 56px); gap: 18px; }
 .hero-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .hero-card {
   background: var(--card); border: 1px solid var(--border);
-  border-radius: 18px; padding: 22px 24px;
-  display: flex; flex-direction: column; gap: 12px;
+  border-radius: 18px; padding: 24px 26px;
+  display: flex; flex-direction: column; gap: 13px;
   transition: border-color 0.22s ease, transform 0.16s ease, box-shadow 0.22s ease;
   cursor: pointer; position: relative; overflow: hidden;
 }
@@ -150,8 +150,8 @@ html, body {
 .hero-save::before { background: linear-gradient(90deg, #10b981, #8b5cf6); }
 .hero-save:hover { border-color: rgba(167, 139, 250, 0.72); box-shadow: 0 8px 26px rgba(139, 92, 246, 0.2); }
 
-.hero-label { font-size: 13.5px; color: var(--muted); font-weight: 700; }
-.hero-val { font-size: 36px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.12; width: fit-content; }
+.hero-label { font-size: 14px; color: var(--muted); font-weight: 700; }
+.hero-val { font-size: 40px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.08; width: fit-content; }
 .hero-net .hero-val {
   background: linear-gradient(90deg, #22d3ee 0%, #60a5fa 35%, #34d399 68%, #a78bfa 100%);
   -webkit-background-clip: text; background-clip: text; color: transparent;
@@ -427,8 +427,8 @@ html, body {
 
 /* ===== ÉTAGE 2 : GRAND DONUT HUB PLEINE LARGEUR & PLEIN ÉCRAN ===== */
 .donut-hub-panel {
-  flex: 1; display: flex; flex-direction: column; justify-content: space-between;
-  padding: 26px 28px;
+  flex: 1; display: flex; flex-direction: column;
+  padding: 24px 28px 28px;
   background: linear-gradient(180deg, rgba(19, 28, 49, 0.98), rgba(15, 23, 42, 0.98));
   border-color: rgba(148, 163, 184, 0.2);
 }
@@ -445,10 +445,10 @@ html, body {
 
 .donut-hub-layout {
   flex: 1;
-  display: grid; grid-template-columns: 360px 1fr; gap: 36px; align-items: center;
-  padding: 16px 0 8px;
+  display: grid; grid-template-columns: 455px 1fr; gap: 34px; align-items: center;
+  padding: 8px 0 0;
 }
-.donut-big-wrap { position: relative; width: 340px; height: 340px; margin: 0 auto; }
+.donut-big-wrap { position: relative; width: 436px; height: 436px; margin: 0 auto; }
 .donut-svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .donut-seg { cursor: pointer; transition: stroke-width 0.22s ease, opacity 0.22s ease; }
 .donut-seg.dim { opacity: 0.22; }
@@ -461,10 +461,10 @@ html, body {
 .donut-center {
   position: absolute; inset: 0; pointer-events: none;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  text-align: center; padding: 36px;
+  text-align: center; padding: 48px;
 }
-.donut-center-lbl { font-size: 14px; color: var(--muted); font-weight: 700; line-height: 1.25; }
-.donut-center-val { font-size: 34px; font-weight: 800; color: var(--text); letter-spacing: -0.03em; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.donut-center-lbl { font-size: 15px; color: var(--muted); font-weight: 700; line-height: 1.25; }
+.donut-center-val { font-size: 40px; font-weight: 800; color: var(--text); letter-spacing: -0.03em; margin-top: 5px; font-variant-numeric: tabular-nums; }
 .donut-center-val.grad-all {
   background: linear-gradient(90deg, #22d3ee, #60a5fa, #34d399, #a78bfa);
   -webkit-background-clip: text; background-clip: text; color: transparent;
@@ -477,29 +477,37 @@ html, body {
   background: linear-gradient(90deg, #34d399, #a78bfa);
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
-.donut-center-pct { font-size: 15px; color: #34d399; font-weight: 800; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.donut-center-pct { font-size: 16px; color: #34d399; font-weight: 800; margin-top: 6px; font-variant-numeric: tabular-nums; }
 
 .donut-cards-col {
   display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px;
+  min-height: 420px; align-content: stretch;
 }
 .fund-card {
   background: var(--surface); border: 1px solid var(--border);
-  border-radius: 16px; padding: 20px 22px;
-  display: flex; flex-direction: column; gap: 14px;
+  border-radius: 18px; padding: 22px 24px;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 14px;
   cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
 }
 .fund-card:hover, .fund-card.active {
   border-color: var(--border-strong); background: var(--card-elev); transform: translateY(-2px);
 }
-.fund-card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.fund-id { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.legend-dot { width: 13px; height: 13px; border-radius: 999px; flex-shrink: 0; }
-.fund-name { font-size: 16px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fund-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.fund-id { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.legend-dot { width: 14px; height: 14px; border-radius: 999px; flex-shrink: 0; }
+.fund-name { font-size: 17.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fund-type { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
-.fund-card-mid { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.fund-amt { font-size: 26px; font-weight: 800; letter-spacing: -0.025em; }
-.fund-pct { font-size: 14.5px; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
-.fund-bar-track { height: 7px; background: var(--bg); border-radius: 999px; overflow: hidden; }
+.fund-card-mid { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.fund-amt { font-size: 32px; font-weight: 800; letter-spacing: -0.025em; }
+.fund-pct {
+  font-size: 13.5px; font-weight: 800; padding: 3px 9px; border-radius: 999px;
+  background: rgba(148, 163, 184, 0.1); font-variant-numeric: tabular-nums;
+}
+.fund-bar-track { height: 9px; background: var(--bg); border-radius: 999px; overflow: hidden; }
+.fund-foot {
+  font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
 .fund-bar-fill { height: 100%; border-radius: 999px; transition: width 0.3s ease; }
 .fund-rec-btn {
   background: transparent; border: 1px solid var(--border); color: var(--muted);
@@ -871,9 +879,14 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .toast.hidden { display: none; }
 
 /* ===== RESPONSIVE TABLET & MOBILE ===== */
+@media (max-width: 1180px) {
+  .donut-hub-layout { grid-template-columns: 350px 1fr; gap: 24px; }
+  .donut-big-wrap { width: 336px; height: 336px; }
+  .donut-cards-col { min-height: 336px; }
+}
 @media (max-width: 1024px) {
   .donut-hub-layout, .cal-studio-grid { grid-template-columns: 1fr; gap: 18px; }
-  .donut-cards-col { grid-template-columns: repeat(2, 1fr); }
+  .donut-cards-col { grid-template-columns: repeat(2, 1fr); min-height: auto; }
   .cascade-grid { grid-template-columns: repeat(2, 1fr); }
   .cascade-op { display: none; }
 }
@@ -903,10 +916,11 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   .mobile-nav .nav-tab.active { color: #34d399; }
 
   #view-cockpit.active { min-height: auto; }
-  .donut-big-wrap { width: 256px; height: 256px; }
+  .donut-big-wrap { width: 264px; height: 264px; }
   .donut-center-val { font-size: 26px; }
-  .hero-val { font-size: 28px; }
-  .fund-amt { font-size: 20px; }
+  .hero-val { font-size: 30px; }
+  .fund-amt { font-size: 22px; }
+  .fund-card { padding: 16px 18px; }
   .hero-grid, .panel-grid, .sim-controls, .sim-kpis, .form-row, .donut-cards-col, .dyn-kpi-grid, .cascade-grid { grid-template-columns: 1fr; }
   .stats-mini-grid { grid-template-columns: repeat(2, 1fr); }
   .filter-row { flex-direction: column; }

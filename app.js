@@ -236,28 +236,32 @@ function renderGrandDonut() {
 
   if (mode === 'funds') {
     $('donutHubTitle').textContent = '🍩 Répartition de tous mes fonds';
-    $('donutHubSub').textContent = 'Survole les KPIs du haut pour fusionner les arcs ou clique sur ⚖️ pour recaler un solde';
     centerTitle = 'Patrimoine Net';
 
+    const accById = new Map((d.accounts || []).map((a) => [a.id, a]));
+    const sgAcc = accById.get('SG');
+    const boAcc = accById.get('BOURSO');
+    const la = pat.livretA || {};
     const peaCash = Number(pat.peaCash || 0);
     const peaTitles = Math.max(0, Number(pat.peaTotal || 0) - peaCash);
+    const etfPartsCount = (pat.etfs || []).reduce((s, e) => s + Number(e.shares || 0), 0);
+
     slices = [
-      { id: 'SG', group: 'liquid', name: 'Société Générale', sub: 'Compte Courant • **** 3234', value: Math.max(0, Number(k.sgSolde || 0)), color: '#06b6d4', accId: 'SG' },
-      { id: 'BOURSO', group: 'liquid', name: 'Boursorama', sub: 'Compte Courant • Principal', value: Math.max(0, Number(k.boursoSolde || 0)), color: '#3b82f6', accId: 'BOURSO' },
-      { id: 'LIVRET_A', group: 'invest', name: 'Livret A', sub: 'Société Générale • 1,7 % net', value: Math.max(0, Number(k.livretASolde || 0)), color: '#10b981', accId: 'LIVRET_A' },
+      { id: 'SG', group: 'liquid', name: 'Société Générale', sub: 'Compte Courant • **** 3234', foot: `Disponible : ${eur(sgAcc?.available ?? k.sgSolde)}`, value: Math.max(0, Number(k.sgSolde || 0)), color: '#06b6d4', accId: 'SG' },
+      { id: 'BOURSO', group: 'liquid', name: 'Boursorama', sub: 'Compte Courant • Principal', foot: `Disponible : ${eur(boAcc?.available ?? k.boursoSolde)}`, value: Math.max(0, Number(k.boursoSolde || 0)), color: '#3b82f6', accId: 'BOURSO' },
+      { id: 'LIVRET_A', group: 'invest', name: 'Livret A', sub: 'Société Générale • 1,7 % net', foot: `Objectif : ${eur(la.goal || 10000)} • +${eur(la.annualInterest || 0)}/an`, value: Math.max(0, Number(k.livretASolde || 0)), color: '#10b981', accId: 'LIVRET_A' },
       peaTitles > 0
-        ? { id: 'PEA', group: 'invest', name: 'PEA — Espèces', sub: 'Boursorama • Cash disponible', value: Math.max(0, peaCash), color: '#8b5cf6', accId: 'PEA' }
-        : { id: 'PEA', group: 'invest', name: 'PEA', sub: 'Boursorama • Bourse & ETF', value: Math.max(0, Number(k.peaSolde || 0)), color: '#8b5cf6', accId: 'PEA' }
+        ? { id: 'PEA', group: 'invest', name: 'PEA — Espèces', sub: 'Boursorama • Cash disponible', foot: 'Prêt à investir en ETF', value: Math.max(0, peaCash), color: '#8b5cf6', accId: 'PEA' }
+        : { id: 'PEA', group: 'invest', name: 'PEA', sub: 'Boursorama • Bourse & ETF', foot: `${etfPartsCount} part(s) ETF • Espèces ${eur(peaCash)}`, value: Math.max(0, Number(k.peaSolde || 0)), color: '#8b5cf6', accId: 'PEA' }
     ];
     if (peaTitles > 0) {
-      slices.push({ id: 'PEA_ETF', group: 'invest', name: 'PEA — Titres ETF', sub: 'Boursorama • Cours live', value: peaTitles, color: '#a855f7', accId: null });
+      slices.push({ id: 'PEA_ETF', group: 'invest', name: 'PEA — Titres ETF', sub: 'Boursorama • Cours live', foot: `Plus-value : ${(pat.peaPnl >= 0 ? '+' : '') + eur(pat.peaPnl || 0)}`, value: peaTitles, color: '#a855f7', accId: null });
     }
   } else {
     const now = new Date();
     const curMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const monthName = now.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
     $('donutHubTitle').textContent = `📊 Dépenses de ${monthName}`;
-    $('donutHubSub').textContent = `Clique une catégorie pour ouvrir le journal filtré (Fixes + Achats)`;
     centerTitle = 'Total du mois';
 
     const catMap = new Map();
@@ -385,10 +389,13 @@ function renderGrandDonut() {
         </div>
         <div class="fund-card-mid">
           <span class="fund-amt">${eur(s.value)}</span>
-          <span class="fund-pct" style="color:${s.color}">${pct.toFixed(1)} %</span>
+          <span class="fund-pct" style="color:${s.color};background:${s.color}1f;">${pct.toFixed(1)} %</span>
         </div>
-        <div class="fund-bar-track">
-          <div class="fund-bar-fill" style="width:${Math.max(2, pct).toFixed(1)}%;background:${s.color}"></div>
+        <div>
+          <div class="fund-bar-track">
+            <div class="fund-bar-fill" style="width:${Math.max(2, pct).toFixed(1)}%;background:${s.color}"></div>
+          </div>
+          ${s.foot ? `<div class="fund-foot" style="margin-top:8px;"><span>${esc(s.foot)}</span></div>` : ''}
         </div>
       </div>`;
   }).join('');
