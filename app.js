@@ -729,8 +729,9 @@ function renderCalendarAndAnalysis() {
     const paidSubAmt = info ? info.paidSubAmt : 0;
     const dueSubAmt = info ? info.dueSubAmt : 0;
     const totalCount = info ? (info.purchases.length + info.incomes.length + info.subs.filter((s) => s.paid).length) : 0;
-    const heat = purchAmt >= 25 ? 'heat-3' : purchAmt >= 10 ? 'heat-2' : purchAmt > 0 ? 'heat-1' : '';
-    const hasOut = purchAmt > 0 || paidSubAmt > 0;
+    const dayOut = Math.round((purchAmt + paidSubAmt) * 100) / 100;
+    const heat = dayOut >= 25 ? 'heat-3' : dayOut >= 10 ? 'heat-2' : dayOut > 0 ? 'heat-1' : '';
+    const hasOut = dayOut > 0;
     let toneCls = '';
     if (incAmt > 0 && hasOut) toneCls = 'mix-inc-out';
     else if (paidSubAmt > 0 && purchAmt > 0) toneCls = 'mix-sub-exp';
@@ -739,6 +740,10 @@ function renderCalendarAndAnalysis() {
     else if (heat) toneCls = heat;
     else if (pendIncAmt > 0) toneCls = 'has-inc-pending';
     else if (dueSubAmt > 0) toneCls = 'has-sub-due';
+
+    const outPillCls = paidSubAmt > 0 && purchAmt > 0
+      ? `is-mix ${heat}`
+      : (paidSubAmt > 0 ? 'is-sub' : `is-exp ${heat}`);
 
     html += `
       <button type="button" class="cal-cell ${toneCls} ${iso === todayStr ? 'today' : ''} ${iso === state.selectedDay ? 'selected' : ''}"
@@ -750,9 +755,8 @@ function renderCalendarAndAnalysis() {
         <div class="cal-pills">
           ${incAmt > 0 ? `<div class="cal-pill is-inc">+${fmtCompactEur(incAmt)}</div>` : ''}
           ${incAmt === 0 && pendIncAmt > 0 ? `<div class="cal-pill is-inc pending">⏳ +${fmtCompactEur(pendIncAmt)}</div>` : ''}
-          ${paidSubAmt > 0 ? `<div class="cal-pill is-sub">🔄 -${fmtCompactEur(paidSubAmt)}</div>` : ''}
-          ${paidSubAmt === 0 && dueSubAmt > 0 ? `<div class="cal-pill is-sub pending">⏳ -${fmtCompactEur(dueSubAmt)}</div>` : ''}
-          ${purchAmt > 0 ? `<div class="cal-pill is-exp ${heat}">-${fmtCompactEur(purchAmt)}</div>` : ''}
+          ${dayOut > 0 ? `<div class="cal-pill ${outPillCls}">${paidSubAmt > 0 ? '🔄 ' : ''}-${fmtCompactEur(dayOut)}</div>` : ''}
+          ${dayOut === 0 && dueSubAmt > 0 ? `<div class="cal-pill is-sub pending">⏳ -${fmtCompactEur(dueSubAmt)}</div>` : ''}
         </div>
       </button>`;
   }
