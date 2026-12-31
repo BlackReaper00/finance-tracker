@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="./logo.png">
   <link rel="manifest" href="./manifest.json">
   <title>Finance Tracker</title>
-  <link rel="stylesheet" href="./style.css?v=23">
+  <link rel="stylesheet" href="./style.css?v=24">
 </head>
 <body>
   <div class="app-shell">
@@ -137,59 +137,19 @@
           </div>
         </div>
 
-        <!-- ÉTAGE 3 : SOUS LE DONUT — BUDGET DYNAMIQUE + FIL D'ACTIVITÉ UNIFIÉ -->
-        <div class="panel-grid">
-          <div class="panel">
-            <div class="panel-head">
-              <div>
-                <h2>📊 Budget Dynamique</h2>
-                <p class="panel-sub" id="budgetUsedSub">—</p>
-              </div>
-              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-                <span class="pill-badge" id="budgetModeBadge">—</span>
-                <button class="btn-secondary btn-sm" id="btnEditBudget" title="Régler l'objectif d'épargne et le mode survie">⚙️</button>
-                <button class="btn-secondary btn-sm" id="btnGoBilan">Bilan →</button>
-              </div>
+        <!-- ÉTAGE 3 : SOUS LE DONUT — DERNIÈRES OPÉRATIONS UNIQUEMENT (ÉPURÉ) -->
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>🧾 Dernières opérations</h2>
+              <p class="panel-sub">Tes 4 mouvements récents — retrouve le budget dynamique et le cashflow dans Bilan</p>
             </div>
-
-            <div class="bicolor-track" title="Violet : Charges fixes • Bleu/Rouge : Achats variables • Vert : Épargne nette">
-              <div class="bicolor-seg fixed" id="budgetSegFixed" style="width:0%"></div>
-              <div class="bicolor-seg var" id="budgetSegVar" style="width:0%"></div>
-              <div class="bicolor-seg save" id="budgetSegSave" style="width:0%"></div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn-secondary btn-sm" id="btnGoBilan">📊 Bilan →</button>
+              <button class="btn-secondary btn-sm" id="btnGoExpenses">🧾 Journal & Abos →</button>
             </div>
-            <div class="budget-split-pills">
-              <span><i class="dot-inline fixed"></i> Fixes : <b id="statAbosMois">—</b></span>
-              <span><i class="dot-inline var"></i> Achats : <b id="statAchats">—</b></span>
-              <span><i class="dot-inline free"></i> Enveloppe : <b id="statVarAllow">—</b></span>
-            </div>
-
-            <div class="stats-mini-grid" style="grid-template-columns:repeat(3,1fr);margin-top:12px;">
-              <div><span class="muted">💰 Gains du mois</span><b id="cockpitMonthIn" style="color:#34d399;">—</b></div>
-              <div><span class="muted">⚖️ Solde net</span><b id="cockpitMonthNet">—</b></div>
-              <div><span class="muted">🎯 Épargne cible</span><b id="cockpitSaveTarget" style="color:#a78bfa;">—</b></div>
-            </div>
-
-            <div class="budget-verdict" id="cockpitBudgetVerdict">—</div>
           </div>
-
-          <div class="panel">
-            <div class="panel-head">
-              <div>
-                <h2>🧾 Opérations & Échéances</h2>
-                <p class="panel-sub">À venir au-dessus, dernières opérations en dessous</p>
-              </div>
-              <div style="display:flex;gap:6px;">
-                <button class="btn-secondary btn-sm" id="btnGoSubs">Abos →</button>
-                <button class="btn-secondary btn-sm" id="btnGoExpenses">Voir tout →</button>
-              </div>
-            </div>
-
-            <div class="mini-section-title">⏳ Futures opérations</div>
-            <div id="nextBillHighlight" class="mini-list"></div>
-
-            <div class="feed-divider"><span>Dernières opérations</span></div>
-            <div id="recentTxList" class="mini-list"></div>
-          </div>
+          <div id="recentTxList" class="mini-list"></div>
         </div>
       </section>
 
@@ -261,11 +221,9 @@
                 <h2>🔄 Mes abonnements & charges fixes</h2>
                 <p class="panel-sub" id="subsSummaryLine">—</p>
               </div>
-              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                <span class="pill-badge purple" id="subsNextPill">—</span>
-                <button class="btn-primary btn-sm" id="btnAddSub2">+ Abonnement</button>
-              </div>
+              <button class="btn-primary btn-sm" id="btnAddSub2">+ Abonnement</button>
             </div>
+            <div id="subsSoonAlert" class="subs-soon-bar hidden"></div>
             <div id="subsList" class="subs-grid-compact"></div>
           </div>
 
@@ -888,6 +846,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="./app.js?v=23"></script>
+  <script src="./app.js?v=24"></script>
 </body>
 </html>

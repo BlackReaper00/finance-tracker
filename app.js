@@ -211,56 +211,6 @@ function renderAll() {
   $('valLivret').textContent = eur(k.livretASolde);
   $('valPea').textContent = eur(k.peaSolde);
 
-  // ===== COCKPIT ÉTAGE 3 (Gauche) : BUDGET DYNAMIQUE =====
-  const fixedMois = Math.max(0, Number(k.abosMois || 0));
-  const varMois = Math.max(0, Number(k.achatsMois || 0));
-  const nowCur = new Date();
-  const curMonthPrefix = `${nowCur.getFullYear()}-${String(nowCur.getMonth() + 1).padStart(2, '0')}`;
-  const monthIn = (d.incomes || [])
-    .filter((i) => i.received && String(i.date || '').startsWith(curMonthPrefix))
-    .reduce((s, i) => s + Number(i.amount || 0), 0);
-
-  const dyn = computeDynamicBudget(monthIn, fixedMois, varMois, cashVal);
-  $('budgetUsedSub').textContent = dyn.isSurvival
-    ? `Mode Survie • Plancher achats ${eur(dyn.rules.survivalFloor)} + Fixes ${eur(fixedMois)}`
-    : `Règle ${dyn.rules.savingsRate} % épargne / ${100 - dyn.rules.savingsRate} % achats sur le reste après fixes`;
-
-  const modeBadge = $('budgetModeBadge');
-  if (dyn.isSurvival) {
-    modeBadge.textContent = '🛡️ Mode Survie';
-    modeBadge.className = 'pill-badge warn';
-  } else if (dyn.netMonth < 0) {
-    modeBadge.textContent = `🔴 Déficit ${eur(dyn.netMonth)}`;
-    modeBadge.className = 'pill-badge err';
-  } else {
-    modeBadge.textContent = `🚀 Épargne ${dyn.realSavingsRate} %`;
-    modeBadge.className = 'pill-badge ' + (dyn.varDelta >= 0 ? 'ok' : 'warn');
-  }
-
-  const barBase = Math.max(monthIn, dyn.totalOut, fixedMois + dyn.varAllowance, 1);
-  const fixedPct = Math.min(100, (fixedMois / barBase) * 100);
-  const varPct = Math.min(100 - fixedPct, (varMois / barBase) * 100);
-  const savePctBar = dyn.netMonth > 0 ? Math.max(0, 100 - fixedPct - varPct) : 0;
-  $('budgetSegFixed').style.width = `${fixedPct.toFixed(1)}%`;
-  const varSeg = $('budgetSegVar');
-  varSeg.style.width = `${varPct.toFixed(1)}%`;
-  varSeg.className = 'bicolor-seg ' + (dyn.varDelta < 0 ? 'over' : 'var');
-  $('budgetSegSave').style.width = `${savePctBar.toFixed(1)}%`;
-
-  $('statAbosMois').textContent = eur(fixedMois);
-  $('statAchats').textContent = eur(varMois);
-  $('statVarAllow').textContent = eur(dyn.varAllowance);
-
-  $('cockpitMonthIn').textContent = monthIn > 0 ? `+${eur(monthIn)}` : '0,00 €';
-  const netEl = $('cockpitMonthNet');
-  netEl.textContent = `${dyn.netMonth > 0 ? '+' : ''}${eur(dyn.netMonth)}`;
-  netEl.style.color = dyn.netMonth > 0 ? '#34d399' : (dyn.netMonth < 0 ? '#f87171' : 'var(--text)');
-  $('cockpitSaveTarget').textContent = dyn.isSurvival ? 'Survie' : eur(dyn.savingsTarget);
-
-  const vEl = $('cockpitBudgetVerdict');
-  vEl.textContent = dyn.verdict;
-  vEl.className = 'budget-verdict ' + dyn.status;
-
   renderGrandDonut();
   renderCockpitBottom();
   renderExpensesSection();
@@ -588,39 +538,7 @@ function cycleLabel(days) {
 }
 
 function renderCockpitBottom() {
-  const upcoming = getUpcomingSubs().slice(0, 2);
-  const pendingIncs = (state.data?.incomes || []).filter((i) => !i.received).slice(0, 2);
-  const futureRows = [
-    ...pendingIncs.map((inc) => `
-      <div class="mini-row is-inc is-future">
-        <div class="mini-row-left">
-          <b>💰 ${esc(inc.label)}</b>
-          <span class="muted">⏳ ${esc(inc.status)} • ${esc(fmtAccLabel(inc.account))}</span>
-        </div>
-        <div class="mini-row-right">
-          <b class="tx-amount pos">+${eur(inc.amount)}</b>
-        </div>
-      </div>`),
-    ...upcoming.map((s) => {
-      const dStr = s.nextDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
-      return `
-        <div class="mini-row is-sub is-future">
-          <div class="mini-row-left">
-            <b>🔄 ${esc(s.name)}</b>
-            <span class="muted">${esc(fmtAccLabel(s.account))} • le ${dStr} (${cycleLabel(s.cycleDays)})</span>
-          </div>
-          <div class="mini-row-right">
-            <span class="due-chip ${s.daysLeft <= 7 ? 'soon' : ''}">J-${s.daysLeft}</span>
-            <b class="tx-amount sub-amt">-${eur(s.debitAmount)}</b>
-          </div>
-        </div>`;
-    })
-  ];
-  $('nextBillHighlight').innerHTML = futureRows.length
-    ? futureRows.join('')
-    : '<div class="empty-mini" style="padding:10px;">Aucune opération à venir.</div>';
-
-  // 4 dernières opérations réelles (sans simulations)
+  // 4 dernières opérations réelles uniquement (les futurs prélèvements <= 7j sont dans Journal & Abos)
   const feed = [];
   (state.data?.expenses || []).filter((e) => e.confirmed).forEach((e) => {
     feed.push({ date: e.date, kind: 'exp', title: `${catInfo(e.category).icon} ${e.label}`, meta: `${e.date} • ${fmtAccLabel(e.account)}`, amount: -e.amount });
@@ -1059,12 +977,21 @@ function renderSubscriptionsTab() {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
   $('subsSummaryLine').textContent = `${upcoming.length} actif(s) • ${eur(k.abosMois)} / mois • ${eur(k.abosAn)} / an projeté`;
-  if (upcoming.length) {
-    const first = upcoming[0];
-    const dStr = first.nextDate.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' });
-    $('subsNextPill').textContent = `Prochain : ${first.name} (${eur(first.debitAmount)}) • ${dStr} (J-${first.daysLeft})`;
+
+  // Petite ligne d'alerte uniquement pour les prélèvements dans les 7 prochains jours
+  const soonList = upcoming.filter((s) => s.daysLeft <= 7);
+  const soonBar = $('subsSoonAlert');
+  if (soonList.length) {
+    const itemsTxt = soonList.map((s) => {
+      const dStr = s.nextDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
+      const jLbl = s.daysLeft === 0 ? "Aujourd'hui" : `J-${s.daysLeft}`;
+      return `<b>${esc(s.name)}</b> (-${eur(s.debitAmount)} le ${dStr} • ${jLbl})`;
+    }).join('  •  ');
+    soonBar.innerHTML = `<span>⏰ À venir sous 7 jours :</span> <span>${itemsTxt}</span>`;
+    soonBar.classList.remove('hidden');
   } else {
-    $('subsNextPill').textContent = 'Aucun prélèvement actif';
+    soonBar.innerHTML = '';
+    soonBar.classList.add('hidden');
   }
 
   const enriched = subs.map((s) => {
@@ -1670,7 +1597,6 @@ $('chooseSub').addEventListener('click', () => { closeModal('quickOpModal'); ope
 $('btnCockpitReconcile').addEventListener('click', () => openReconcileModal());
 $('btnAddSub2').addEventListener('click', () => openSubModal());
 $('btnGoExpenses').addEventListener('click', () => { switchView('expenses'); switchExpSub('journal'); });
-$('btnGoSubs').addEventListener('click', () => { switchView('expenses'); switchExpSub('journal'); });
 $('btnGoBilan').addEventListener('click', () => { switchView('expenses'); switchExpSub('bilan'); });
 $('btnCalGoBilan').addEventListener('click', () => {
   state.bilanScope = 'month';
@@ -2088,7 +2014,6 @@ function openBudgetRulesModal() {
   openModal('budgetRulesModal');
 }
 
-$('btnEditBudget').addEventListener('click', openBudgetRulesModal);
 $('btnBilanRules').addEventListener('click', openBudgetRulesModal);
 $('ruleSaveRate').addEventListener('input', updateRulePreview);
 $('ruleSurvivalFloor').addEventListener('input', updateRulePreview);
