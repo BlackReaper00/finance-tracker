@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="./logo.png">
   <link rel="manifest" href="./manifest.json">
   <title>Finance Tracker</title>
-  <link rel="stylesheet" href="./style.css?v=25">
+  <link rel="stylesheet" href="./style.css?v=26">
 </head>
 <body>
   <div class="app-shell">
@@ -293,7 +293,10 @@
                 <h2>🌊 Cascade du Cashflow</h2>
                 <p class="panel-sub" id="bilanCascadeSub">Ce qui rentre, ce qui sort en fixe, ce qui sort en variable et ce qu'il te reste réellement</p>
               </div>
-              <span class="pill-badge" id="bilanSavingsRatePill">Taux d'épargne : —</span>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                <span class="pill-badge ok" id="bilanPlacedRatePill">🏦 Épargné : —</span>
+                <span class="pill-badge" id="bilanSavingsRatePill">⚖️ Net : —</span>
+              </div>
             </div>
 
             <div class="cascade-grid">
@@ -332,16 +335,16 @@
             </div>
           </div>
 
-          <!-- BLOC 2 : MOTEUR DE BUDGET DYNAMIQUE & ACTION -->
+          <!-- BLOC 2 : MOTEUR DE BUDGET DYNAMIQUE & ÉPARGNE RÉELLE -->
           <div class="panel" id="bilanDynamicPanel">
             <div class="panel-head">
               <div>
-                <h2>🎯 Budget Dynamique & Capacité d'épargne</h2>
+                <h2>🎯 Budget Dynamique & Épargne placée</h2>
                 <p class="panel-sub" id="bilanDynFormula">—</p>
               </div>
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                 <span class="pill-badge" id="bilanDynModePill">—</span>
-                <button type="button" class="btn-emerald btn-sm hidden" id="btnBilanTransferSurplus">🏦 Virer l'excédent vers Livret A →</button>
+                <button type="button" class="btn-emerald btn-sm hidden" id="btnBilanTransferSurplus">🏦 Virer vers Livret A →</button>
               </div>
             </div>
 
@@ -357,8 +360,11 @@
                 <span class="muted" id="bilanVarAllowSub">—</span>
               </div>
               <div class="dyn-box">
-                <span class="muted">Épargne cible vs réelle</span>
+                <span class="muted">🏦 Réellement épargné (Livret A + PEA)</span>
                 <strong id="bilanSaveCompare">—</strong>
+                <div class="progress-track" style="height:6px;margin:4px 0 2px;">
+                  <div class="progress-fill emerald" id="bilanSaveBar" style="width:0%"></div>
+                </div>
                 <span class="muted" id="bilanSaveCompareSub">—</span>
               </div>
             </div>
@@ -831,6 +837,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="./app.js?v=25"></script>
+  <script src="./app.js?v=26"></script>
 </body>
 </html>

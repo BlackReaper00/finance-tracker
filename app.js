@@ -1000,6 +1000,7 @@ function computePeriodData(scope, year, month) {
   const d = state.data || {};
   const allExps = (d.expenses || []).filter((e) => e.confirmed);
   const allIncs = d.incomes || [];
+  const allTransfers = (d.transfers || []).filter((t) => String(t.status || 'Validé').toLowerCase().includes('valid'));
   const subs = d.subscriptions || [];
   const now = new Date();
   const curY = now.getFullYear();
@@ -1007,6 +1008,7 @@ function computePeriodData(scope, year, month) {
 
   let exps = [];
   let incs = [];
+  let transfers = [];
   let subOccs = [];
   let label = '';
 
@@ -1015,6 +1017,7 @@ function computePeriodData(scope, year, month) {
     label = new Date(year, month, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
     exps = allExps.filter((e) => String(e.date || '').startsWith(prefix));
     incs = allIncs.filter((i) => String(i.date || '').startsWith(prefix));
+    transfers = allTransfers.filter((t) => String(t.date || '').startsWith(prefix));
     const isPastOrCur = year < curY || (year === curY && month <= curM);
     subOccs = isPastOrCur
       ? buildSubOccurrencesForMonth(subs, year, month).filter((s) => (year === curY && month === curM ? s.paid : true))
@@ -1024,6 +1027,7 @@ function computePeriodData(scope, year, month) {
     label = `Année ${yStr}`;
     exps = allExps.filter((e) => String(e.date || '').startsWith(yStr));
     incs = allIncs.filter((i) => String(i.date || '').startsWith(yStr));
+    transfers = allTransfers.filter((t) => String(t.date || '').startsWith(yStr));
     const monthsCovered = new Set([
       ...exps.map((e) => Number(String(e.date).slice(5, 7)) - 1),
       ...incs.map((i) => Number(String(i.date).slice(5, 7)) - 1)
@@ -1040,6 +1044,7 @@ function computePeriodData(scope, year, month) {
     label = 'Tout l\'historique';
     exps = allExps;
     incs = allIncs;
+    transfers = allTransfers;
     const ymSet = new Set([
       ...exps.map((e) => String(e.date || '').slice(0, 7)),
       ...incs.map((i) => String(i.date || '').slice(0, 7)),
@@ -1055,6 +1060,28 @@ function computePeriodData(scope, year, month) {
     });
   }
 
+  const isSaveAcc = (id) => id === 'LIVRET_A' || id === 'PEA';
+  const savingTransfers = [];
+  let savedLivret = 0;
+  let savedPea = 0;
+  let withdrawnSavings = 0;
+  transfers.forEach((t) => {
+    const fromSave = isSaveAcc(t.fromId);
+    const toSave = isSaveAcc(t.toId);
+    if (!fromSave && toSave) {
+      savingTransfers.push({ ...t, dir: 'in' });
+      if (t.toId === 'LIVRET_A') savedLivret += Number(t.amount || 0);
+      if (t.toId === 'PEA') savedPea += Number(t.amount || 0);
+    } else if (fromSave && !toSave) {
+      savingTransfers.push({ ...t, dir: 'out' });
+      withdrawnSavings += Number(t.amount || 0);
+    }
+  });
+  savedLivret = Math.round(savedLivret * 100) / 100;
+  savedPea = Math.round(savedPea * 100) / 100;
+  withdrawnSavings = Math.round(withdrawnSavings * 100) / 100;
+  const savedNet = Math.round((savedLivret + savedPea - withdrawnSavings) * 100) / 100;
+
   const receivedIncs = incs.filter((i) => i.received);
   const pendingIncs = incs.filter((i) => !i.received);
   const sumIn = Math.round(receivedIncs.reduce((s, i) => s + i.amount, 0) * 100) / 100;
@@ -1063,7 +1090,11 @@ function computePeriodData(scope, year, month) {
   const sumOut = Math.round((sumFix + sumVar) * 100) / 100;
   const net = Math.round((sumIn - sumOut) * 100) / 100;
 
-  return { label, exps, incs, receivedIncs, pendingIncs, subOccs, sumIn, sumFix, sumVar, sumOut, net };
+  return {
+    label, exps, incs, receivedIncs, pendingIncs, subOccs,
+    savingTransfers, savedLivret, savedPea, withdrawnSavings, savedNet,
+    sumIn, sumFix, sumVar, sumOut, net
+  };
 }
 
 function renderBilanTab() {
@@ -1087,14 +1118,29 @@ function renderBilanTab() {
   $('bilanNetCard').classList.toggle('neg', p.net < 0);
 
   const saveRate = p.sumIn > 0 ? Math.round((p.net / p.sumIn) * 1000) / 10 : 0;
+  const placedRate = p.sumIn > 0 ? Math.round((p.savedNet / p.sumIn) * 1000) / 10 : 0;
   $('bilanNetSub').textContent = p.net >= 0 ? 'Excédent conservé' : 'Déficit sur la période';
+
+  const placedPill = $('bilanPlacedRatePill');
+  if (p.savedNet > 0) {
+    placedPill.textContent = p.sumIn > 0
+      ? `🏦 Épargné : ${placedRate} % (${eur(p.savedNet)})`
+      : `🏦 Épargné : ${eur(p.savedNet)}`;
+    placedPill.className = 'pill-badge ok';
+  } else if (p.savedNet < 0) {
+    placedPill.textContent = `🏦 Retrait épargne : ${eur(p.savedNet)}`;
+    placedPill.className = 'pill-badge err';
+  } else {
+    placedPill.textContent = '🏦 Placé : 0 % (0,00 €)';
+    placedPill.className = 'pill-badge';
+  }
 
   const ratePill = $('bilanSavingsRatePill');
   if (p.sumIn <= 0) {
     ratePill.textContent = p.sumOut > 0 ? 'Aucune entrée sur la période' : 'Période vierge';
     ratePill.className = 'pill-badge ' + (p.sumOut > 0 ? 'warn' : '');
   } else {
-    ratePill.textContent = `Taux d'épargne réel : ${saveRate} %`;
+    ratePill.textContent = `⚖️ Net : ${saveRate} %`;
     ratePill.className = 'pill-badge ' + (saveRate >= 50 ? 'ok' : saveRate > 0 ? 'warn' : 'err');
   }
 
@@ -1133,21 +1179,42 @@ function renderBilanTab() {
     ? `Marge restante : +${eur(dyn.varDelta)}`
     : `Dépassement de ${eur(Math.abs(dyn.varDelta))}`;
 
-  $('bilanSaveCompare').textContent = dyn.isSurvival ? '—' : `${eur(Math.max(0, p.net))} / ${eur(dyn.savingsTarget)}`;
-  $('bilanSaveCompare').style.color = p.net >= dyn.savingsTarget && !dyn.isSurvival ? '#34d399' : '#c4b5fd';
+  const targetPct = !dyn.isSurvival && dyn.savingsTarget > 0
+    ? Math.min(100, Math.max(0, Math.round((p.savedNet / dyn.savingsTarget) * 100)))
+    : (p.savedNet > 0 ? 100 : 0);
+  $('bilanSaveCompare').textContent = dyn.isSurvival
+    ? eur(p.savedNet)
+    : `${eur(p.savedNet)} / ${eur(dyn.savingsTarget)}`;
+  $('bilanSaveCompare').style.color = p.savedNet >= dyn.savingsTarget && !dyn.isSurvival ? '#34d399' : (p.savedNet > 0 ? '#6ee7b7' : '#c4b5fd');
+  $('bilanSaveBar').style.width = `${targetPct}%`;
+
+  const splitParts = [];
+  if (p.savedLivret > 0) splitParts.push(`Livret A ${eur(p.savedLivret)}`);
+  if (p.savedPea > 0) splitParts.push(`PEA ${eur(p.savedPea)}`);
+  if (p.withdrawnSavings > 0) splitParts.push(`Retrait -${eur(p.withdrawnSavings)}`);
+  const splitStr = splitParts.length ? splitParts.join(' • ') : 'Aucun virement épargne sur la période';
   $('bilanSaveCompareSub').textContent = dyn.isSurvival
-    ? `Priorité : préserver la trésorerie (${eur(cashVal)})`
-    : (p.net >= dyn.savingsTarget ? '✅ Objectif atteint' : `Manque ${eur(Math.max(0, dyn.savingsTarget - Math.max(0, p.net)))} pour la cible`);
+    ? `${splitStr} • Cash : ${eur(cashVal)}`
+    : `${targetPct} % de la cible (${placedRate} % des gains) • ${splitStr}`;
 
   const bv = $('bilanDynVerdict');
-  bv.textContent = dyn.verdict;
-  bv.className = 'budget-verdict ' + dyn.status;
+  if (p.savedNet > 0 && !dyn.isSurvival) {
+    const extraInfo = p.savedNet >= dyn.savingsTarget
+      ? `✅ Bravo : tu as déjà placé ${eur(p.savedNet)} (${placedRate} % de tes gains), objectif de ${eur(dyn.savingsTarget)} atteint !`
+      : `🏦 Tu as déjà viré ${eur(p.savedNet)} (${placedRate} % des gains, ${targetPct} % de ta cible de ${eur(dyn.savingsTarget)}). ${p.net > p.savedNet ? `Il reste ${eur(p.net - p.savedNet)} d'excédent plaçable.` : `Attention : tu as placé ${eur(p.savedNet - Math.max(0, p.net))} de plus que le solde net du mois (pris sur ta trésorerie).`}`;
+    bv.textContent = extraInfo;
+    bv.className = 'budget-verdict ' + (p.savedNet >= dyn.savingsTarget ? 'ok' : (p.net >= 0 ? 'ok' : 'warn'));
+  } else {
+    bv.textContent = dyn.verdict;
+    bv.className = 'budget-verdict ' + dyn.status;
+  }
 
   const trBtn = $('btnBilanTransferSurplus');
-  if (p.net >= 5 && scope === 'month') {
+  const unplacedSurplus = Math.round((p.net - Math.max(0, p.savedNet)) * 100) / 100;
+  if (unplacedSurplus >= 5 && scope === 'month') {
     trBtn.classList.remove('hidden');
-    trBtn.textContent = `🏦 Virer +${eur(p.net)} vers Livret A →`;
-    trBtn.dataset.amount = String(p.net);
+    trBtn.textContent = `🏦 Virer le reste (+${eur(unplacedSurplus)}) vers Livret A →`;
+    trBtn.dataset.amount = String(unplacedSurplus);
   } else {
     trBtn.classList.add('hidden');
   }
@@ -1201,7 +1268,21 @@ function renderBilanTab() {
         </div>`).join('')}</div>`
     : '';
 
-  $('bilanGainsBody').innerHTML = gainsBars + incItemsHtml + pendHtml;
+  const savedTrHtml = p.savingTransfers.length
+    ? `<div class="mini-section-title" style="margin-top:14px;">🏦 Virements vers Épargne & Investissement (${p.sumIn > 0 ? placedRate + ' % des gains' : eur(p.savedNet)})</div>
+       <div class="mini-list">${p.savingTransfers.map((t) => `
+        <div class="mini-row is-tr">
+          <div class="mini-row-left">
+            <b>🏦 ${esc(fmtAccLabel(t.from))} → ${esc(fmtAccLabel(t.to))}</b>
+            <span class="muted">${esc(t.date)} • ${esc(t.note || 'Épargne')}</span>
+          </div>
+          <div class="mini-row-right">
+            <b class="tx-amount ${t.dir === 'in' ? 'pos' : 'neg'}">${t.dir === 'in' ? '+' : '-'}${eur(t.amount)}</b>
+          </div>
+        </div>`).join('')}</div>`
+    : '';
+
+  $('bilanGainsBody').innerHTML = gainsBars + incItemsHtml + savedTrHtml + pendHtml;
 
   // 3B. Détail des Dépenses (catégories + Utile vs Plaisir)
   const catMap = new Map();
