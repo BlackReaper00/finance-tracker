@@ -260,7 +260,23 @@ html, body {
   flex: 1; display: flex; flex-direction: column; min-height: calc(100vh - 420px);
 }
 .subs-grid-compact {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+}
+.subs-grid-compact .sub-card {
+  padding: 14px 16px;
+  justify-content: space-between;
+}
+.subs-grid-compact .sub-head {
+  align-items: flex-start;
+  gap: 8px;
+}
+.subs-grid-compact .sub-head strong {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .cal-strip {
   display: flex; gap: 14px; flex-wrap: wrap; align-items: center;
