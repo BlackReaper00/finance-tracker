@@ -212,7 +212,6 @@ function renderAll() {
   $('valPea').textContent = eur(k.peaSolde);
 
   renderGrandDonut();
-  renderCockpitBottom();
   renderExpensesSection();
   renderPatrimoine();
   renderTransfers();
@@ -535,43 +534,6 @@ function cycleLabel(days) {
   if (days === 28) return 'Tous les 28 jours';
   if (days === 365) return 'Annuel';
   return 'Mensuel';
-}
-
-function renderCockpitBottom() {
-  // 4 dernières opérations réelles uniquement (les futurs prélèvements <= 7j sont dans Journal & Abos)
-  const feed = [];
-  (state.data?.expenses || []).filter((e) => e.confirmed).forEach((e) => {
-    feed.push({ date: e.date, kind: 'exp', title: `${catInfo(e.category).icon} ${e.label}`, meta: `${e.date} • ${fmtAccLabel(e.account)}`, amount: -e.amount });
-  });
-  buildPaidSubsRange(state.data?.subscriptions, -1, 0).forEach((s) => {
-    feed.push({ date: s.date, kind: 'sub', title: `🔄 ${s.label}`, meta: `${s.date} • ${fmtAccLabel(s.account)} • Charge fixe`, amount: -s.amount });
-  });
-  (state.data?.incomes || []).filter((i) => i.received).forEach((i) => {
-    feed.push({ date: i.date, kind: 'inc', title: `💰 ${i.label}`, meta: `${i.date} • ${fmtAccLabel(i.account)} • Revenu`, amount: i.amount });
-  });
-  (state.data?.transfers || []).forEach((t) => {
-    feed.push({ date: t.date, kind: 'tr', title: `🔄 ${fmtAccLabel(t.from)} → ${fmtAccLabel(t.to)}`, meta: `${t.date} • Virement`, amount: t.amount });
-  });
-
-  feed.sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  const top = feed.slice(0, 4);
-  $('recentTxList').innerHTML = top.length
-    ? top.map((item) => {
-        const rowCls = item.kind === 'sub' ? 'is-sub' : item.kind === 'inc' ? 'is-inc' : item.kind === 'tr' ? 'is-tr' : 'is-exp';
-        const amtCls = item.kind === 'sub' ? 'sub-amt' : item.kind === 'inc' ? 'pos' : item.kind === 'tr' ? 'tr-amt' : 'neg';
-        const sign = item.kind === 'inc' ? '+' : item.kind === 'tr' ? '' : '-';
-        return `
-          <div class="mini-row ${rowCls}">
-            <div class="mini-row-left">
-              <b>${esc(item.title)}</b>
-              <span class="muted">${esc(item.meta)}</span>
-            </div>
-            <div class="mini-row-right">
-              <b class="tx-amount ${amtCls}">${sign}${eur(Math.abs(item.amount))}</b>
-            </div>
-          </div>`;
-      }).join('')
-    : '<div class="empty-mini">Aucune opération enregistrée.</div>';
 }
 
 // ===== VUE 2 : DÉPENSES & ABONNEMENTS (3 SOUS-VUES) =====
@@ -1596,8 +1558,6 @@ $('chooseSub').addEventListener('click', () => { closeModal('quickOpModal'); ope
 
 $('btnCockpitReconcile').addEventListener('click', () => openReconcileModal());
 $('btnAddSub2').addEventListener('click', () => openSubModal());
-$('btnGoExpenses').addEventListener('click', () => { switchView('expenses'); switchExpSub('journal'); });
-$('btnGoBilan').addEventListener('click', () => { switchView('expenses'); switchExpSub('bilan'); });
 $('btnCalGoBilan').addEventListener('click', () => {
   state.bilanScope = 'month';
   state.bilanYear = state.calYear;
