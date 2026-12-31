@@ -1667,7 +1667,15 @@ document.querySelectorAll('.modal-backdrop').forEach((bg) => bg.addEventListener
 
 // ===== INIT =====
 $('expSearch').value = '';
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  let swReloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (swReloaded) return;
+    swReloaded = true;
+    window.location.reload();
+  });
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
+}
 try {
   const cached = JSON.parse(localStorage.getItem(STORAGE.CACHE) || 'null');
   if (cached) { state.data = cached; renderAll(); }
