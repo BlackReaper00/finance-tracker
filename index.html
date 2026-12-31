@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="./logo.png">
   <link rel="manifest" href="./manifest.json">
   <title>Finance Tracker</title>
-  <link rel="stylesheet" href="./style.css?v=21">
+  <link rel="stylesheet" href="./style.css?v=22">
 </head>
 <body>
   <div class="app-shell">
@@ -137,34 +137,39 @@
           </div>
         </div>
 
-        <!-- ÉTAGE 3 : SOUS LE DONUT — BUDGET DU MOIS + FIL D'ACTIVITÉ UNIFIÉ (À VENIR / PASSÉES) -->
+        <!-- ÉTAGE 3 : SOUS LE DONUT — BUDGET DYNAMIQUE + FIL D'ACTIVITÉ UNIFIÉ -->
         <div class="panel-grid">
           <div class="panel">
             <div class="panel-head">
               <div>
-                <h2>📊 Budget du mois (<span id="budgetCapLbl">100 €</span>)</h2>
+                <h2>📊 Budget Dynamique</h2>
                 <p class="panel-sub" id="budgetUsedSub">—</p>
               </div>
-              <div style="display:flex;gap:6px;align-items:center;">
-                <span class="pill-badge" id="budgetResteBadge">Reste : —</span>
-                <button class="btn-secondary btn-sm" id="btnEditBudget" title="Modifier le plafond mensuel">✏️</button>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <span class="pill-badge" id="budgetModeBadge">—</span>
+                <button class="btn-secondary btn-sm" id="btnEditBudget" title="Régler l'objectif d'épargne et le mode survie">⚙️</button>
+                <button class="btn-secondary btn-sm" id="btnGoBilan">Bilan →</button>
               </div>
             </div>
 
-            <div class="bicolor-track" title="Violet : Charges fixes • Bleu : Achats variables">
+            <div class="bicolor-track" title="Violet : Charges fixes • Bleu/Rouge : Achats variables • Vert : Épargne nette">
               <div class="bicolor-seg fixed" id="budgetSegFixed" style="width:0%"></div>
               <div class="bicolor-seg var" id="budgetSegVar" style="width:0%"></div>
+              <div class="bicolor-seg save" id="budgetSegSave" style="width:0%"></div>
             </div>
             <div class="budget-split-pills">
               <span><i class="dot-inline fixed"></i> Fixes : <b id="statAbosMois">—</b></span>
-              <span><i class="dot-inline var"></i> Variables : <b id="statAchats">—</b></span>
-              <span><i class="dot-inline free"></i> Marge : <b id="statMarge">—</b></span>
+              <span><i class="dot-inline var"></i> Achats : <b id="statAchats">—</b></span>
+              <span><i class="dot-inline free"></i> Enveloppe : <b id="statVarAllow">—</b></span>
             </div>
 
-            <div class="stats-mini-grid" style="grid-template-columns:repeat(2,1fr);margin-top:14px;">
-              <div><span class="muted">💰 Entrées du mois</span><b id="cockpitMonthIn" style="color:#34d399;">—</b></div>
-              <div><span class="muted">⚖️ Solde net du mois</span><b id="cockpitMonthNet">—</b></div>
+            <div class="stats-mini-grid" style="grid-template-columns:repeat(3,1fr);margin-top:12px;">
+              <div><span class="muted">💰 Gains du mois</span><b id="cockpitMonthIn" style="color:#34d399;">—</b></div>
+              <div><span class="muted">⚖️ Solde net</span><b id="cockpitMonthNet">—</b></div>
+              <div><span class="muted">🎯 Épargne cible</span><b id="cockpitSaveTarget" style="color:#a78bfa;">—</b></div>
             </div>
+
+            <div class="budget-verdict" id="cockpitBudgetVerdict">—</div>
           </div>
 
           <div class="panel">
@@ -188,22 +193,22 @@
         </div>
       </section>
 
-      <!-- ===== VUE 2 : FLUX & OPÉRATIONS (REVENUS + DÉPENSES + ABONNEMENTS) ===== -->
+      <!-- ===== VUE 2 : FLUX & OPÉRATIONS (CALENDRIER / JOURNAL & ABOS / BILAN & CASHFLOW) ===== -->
       <section id="view-expenses" class="view">
         <div class="page-head">
           <div>
             <h2 class="page-title">Flux & Opérations</h2>
-            <p class="page-sub">Revenus, dépenses, calendrier mensuel et charges fixes réunis au même endroit</p>
+            <p class="page-sub">Calendrier temporel, gestion du journal & abonnements, et bilan détaillé de ton cashflow</p>
           </div>
         </div>
 
         <div class="subtab-bar" id="expSubTabs">
-          <button type="button" class="subtab-btn active" data-exp-sub="calendar">📅 Calendrier & Analyse</button>
-          <button type="button" class="subtab-btn" data-exp-sub="journal">🧾 Journal complet</button>
-          <button type="button" class="subtab-btn" data-exp-sub="subs">🔄 Abonnements <span class="subtab-count" id="subTabCount">0</span></button>
+          <button type="button" class="subtab-btn active" data-exp-sub="calendar">📅 Calendrier</button>
+          <button type="button" class="subtab-btn" data-exp-sub="journal">🧾 Journal & Abos <span class="subtab-count" id="subTabCount">0</span></button>
+          <button type="button" class="subtab-btn" data-exp-sub="bilan">📊 Bilan & Cashflow</button>
         </div>
 
-        <!-- SOUS-VUE 2A : CALENDRIER + PANNEAU D'ANALYSE CONTEXTUEL -->
+        <!-- SOUS-VUE 2A : CALENDRIER TEMPOREL + DÉTAIL DU JOUR -->
         <div id="exp-sub-calendar" class="exp-subview active">
           <div class="cal-studio-grid">
             <div class="panel">
@@ -214,14 +219,10 @@
                   <button class="btn-secondary btn-sm" id="calNext" title="Mois suivant">▶</button>
                   <button class="btn-secondary btn-sm" id="calToday">Aujourd'hui</button>
                 </div>
+                <button type="button" class="link-btn" id="btnCalGoBilan">📊 Bilan détaillé →</button>
               </div>
 
-              <div class="stats-mini-grid" style="grid-template-columns:repeat(4,1fr);margin-top:0;margin-bottom:12px;">
-                <div><span class="muted">💰 Entrées</span><b id="calSumIncomes" style="color:#34d399;">—</b></div>
-                <div><span class="muted">🛍️ Achats</span><b id="calSumPurchases" style="color:#60a5fa;">—</b></div>
-                <div><span class="muted">🔄 Fixes</span><b id="calSumSubs" style="color:#c4b5fd;">—</b></div>
-                <div><span class="muted">⚖️ Solde net</span><b id="calSumNet">—</b></div>
-              </div>
+              <div class="cal-strip" id="calCompactStrip"></div>
 
               <div class="cal-weekdays">
                 <span>Lun</span><span>Mar</span><span>Mer</span><span>Jeu</span><span>Ven</span><span>Sam</span><span>Dim</span>
@@ -241,8 +242,8 @@
             <div class="panel" id="calSidePanel">
               <div class="panel-head">
                 <div>
-                  <h2 id="calSideTitle">📊 Analyse du mois</h2>
-                  <p class="panel-sub" id="calSideSub">Clique sur une date du calendrier pour voir son détail</p>
+                  <h2 id="calSideTitle">📅 Activité du mois</h2>
+                  <p class="panel-sub" id="calSideSub">Clique sur une date du calendrier pour voir ou ajouter ses opérations</p>
                 </div>
                 <div id="calSideActions" style="display:flex;gap:6px;"></div>
               </div>
@@ -251,12 +252,28 @@
           </div>
         </div>
 
-        <!-- SOUS-VUE 2B : JOURNAL COMPLET UNIFIÉ (REVENUS + DÉPENSES + ABOS) -->
+        <!-- SOUS-VUE 2B : JOURNAL COMPLET + ABONNEMENTS RÉUNIS -->
         <div id="exp-sub-journal" class="exp-subview">
+          <!-- Bandeau Abonnements intégré -->
           <div class="panel">
             <div class="panel-head">
               <div>
-                <h2>🧾 Relevé complet des opérations</h2>
+                <h2>🔄 Mes abonnements & charges fixes</h2>
+                <p class="panel-sub" id="subsSummaryLine">—</p>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <span class="pill-badge purple" id="subsNextPill">—</span>
+                <button class="btn-primary btn-sm" id="btnAddSub2">+ Abonnement</button>
+              </div>
+            </div>
+            <div id="subsList" class="subs-grid-compact"></div>
+          </div>
+
+          <!-- Relevé complet -->
+          <div class="panel journal-main-panel">
+            <div class="panel-head">
+              <div>
+                <h2>🧾 Journal complet des opérations</h2>
                 <p class="panel-sub" id="journalSubLbl">—</p>
               </div>
               <div class="seg-switch" id="journalPeriodSwitch">
@@ -307,35 +324,142 @@
           </div>
         </div>
 
-        <!-- SOUS-VUE 2C : ABONNEMENTS & CHARGES FIXES -->
-        <div id="exp-sub-subs" class="exp-subview">
-          <div class="hero-grid">
-            <div class="panel stat-card-compact">
-              <span class="muted">Charges fixes / mois</span>
-              <strong class="sub-kpi-val" style="color:#c4b5fd;" id="subsKpiMonth">—</strong>
-              <span class="muted" id="subsKpiActiveCount">—</span>
+        <!-- SOUS-VUE 2C : BILAN & CASHFLOW DÉTAILLÉ (NOUVEAU) -->
+        <div id="exp-sub-bilan" class="exp-subview">
+          <!-- Barre de contrôle période -->
+          <div class="bilan-toolbar">
+            <div class="cal-nav" id="bilanMonthNav">
+              <button class="btn-secondary btn-sm" id="bilanPrev" title="Mois précédent">◀</button>
+              <strong class="cal-month-lbl" id="bilanPeriodLbl">—</strong>
+              <button class="btn-secondary btn-sm" id="bilanNext" title="Mois suivant">▶</button>
             </div>
-            <div class="panel stat-card-compact">
-              <span class="muted">Coût annuel projeté</span>
-              <strong class="sub-kpi-val" id="subsKpiYear">—</strong>
-              <span class="muted">Inclut les cycles 28 jours (13×/an)</span>
-            </div>
-            <div class="panel stat-card-compact">
-              <span class="muted">Prochain prélèvement</span>
-              <strong class="sub-kpi-val" style="color:#60a5fa;font-size:20px;" id="subsKpiNext">—</strong>
-              <span class="muted" id="subsKpiNextSub">—</span>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <div class="seg-switch" id="bilanScopeSwitch">
+                <button type="button" class="seg-btn active" data-b-scope="month">Mois</button>
+                <button type="button" class="seg-btn" data-b-scope="year">Année</button>
+                <button type="button" class="seg-btn" data-b-scope="all">Tout</button>
+              </div>
+              <button type="button" class="btn-secondary btn-sm" id="btnBilanRules">⚙️ Règles budget</button>
             </div>
           </div>
 
-          <div class="panel subs-main-panel">
+          <!-- BLOC 1 : CASCADE DU CASHFLOW -->
+          <div class="panel">
             <div class="panel-head">
               <div>
-                <h2>🔄 Mes abonnements & prochaines échéances</h2>
-                <p class="panel-sub">Triés par date de prélèvement la plus proche (actifs en haut, pause en bas)</p>
+                <h2>🌊 Cascade du Cashflow</h2>
+                <p class="panel-sub" id="bilanCascadeSub">Ce qui rentre, ce qui sort en fixe, ce qui sort en variable et ce qu'il te reste réellement</p>
               </div>
-              <button class="btn-primary btn-sm" id="btnAddSub2">+ Nouvel abonnement</button>
+              <span class="pill-badge" id="bilanSavingsRatePill">Taux d'épargne : —</span>
             </div>
-            <div id="subsList" class="subs-grid-2"></div>
+
+            <div class="cascade-grid">
+              <div class="cascade-step st-in">
+                <span class="cascade-lbl">💰 Gains encaissés</span>
+                <strong class="cascade-val" id="bilanIn">—</strong>
+                <span class="cascade-pct" id="bilanInSub">—</span>
+              </div>
+              <div class="cascade-op">−</div>
+              <div class="cascade-step st-fix">
+                <span class="cascade-lbl">🔄 Charges fixes</span>
+                <strong class="cascade-val" id="bilanFix">—</strong>
+                <span class="cascade-pct" id="bilanFixPct">—</span>
+              </div>
+              <div class="cascade-op">−</div>
+              <div class="cascade-step st-var">
+                <span class="cascade-lbl">🛍️ Achats variables</span>
+                <strong class="cascade-val" id="bilanVar">—</strong>
+                <span class="cascade-pct" id="bilanVarPct">—</span>
+              </div>
+              <div class="cascade-op">=</div>
+              <div class="cascade-step st-net" id="bilanNetCard">
+                <span class="cascade-lbl">⚖️ Reste net</span>
+                <strong class="cascade-val" id="bilanNet">—</strong>
+                <span class="cascade-pct" id="bilanNetSub">—</span>
+              </div>
+            </div>
+
+            <div class="waterfall-bar-wrap">
+              <div class="bicolor-track" style="height:13px;" id="bilanFlowBar">
+                <div class="bicolor-seg fixed" id="bilanBarFix" style="width:0%"></div>
+                <div class="bicolor-seg var" id="bilanBarVar" style="width:0%"></div>
+                <div class="bicolor-seg save" id="bilanBarSave" style="width:0%"></div>
+              </div>
+              <div class="waterfall-legend" id="bilanBarLegend"></div>
+            </div>
+          </div>
+
+          <!-- BLOC 2 : MOTEUR DE BUDGET DYNAMIQUE & ACTION -->
+          <div class="panel" id="bilanDynamicPanel">
+            <div class="panel-head">
+              <div>
+                <h2>🎯 Budget Dynamique & Capacité d'épargne</h2>
+                <p class="panel-sub" id="bilanDynFormula">—</p>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <span class="pill-badge" id="bilanDynModePill">—</span>
+                <button type="button" class="btn-emerald btn-sm hidden" id="btnBilanTransferSurplus">🏦 Virer l'excédent vers Livret A →</button>
+              </div>
+            </div>
+
+            <div class="dyn-kpi-grid">
+              <div class="dyn-box">
+                <span class="muted">Reste après charges fixes</span>
+                <strong id="bilanAfterFixed">—</strong>
+                <span class="muted" id="bilanAfterFixedSub">Gains − Abonnements</span>
+              </div>
+              <div class="dyn-box">
+                <span class="muted">Enveloppe achats libres</span>
+                <strong id="bilanVarAllow">—</strong>
+                <span class="muted" id="bilanVarAllowSub">—</span>
+              </div>
+              <div class="dyn-box">
+                <span class="muted">Épargne cible vs réelle</span>
+                <strong id="bilanSaveCompare">—</strong>
+                <span class="muted" id="bilanSaveCompareSub">—</span>
+              </div>
+            </div>
+            <div class="budget-verdict" id="bilanDynVerdict">—</div>
+          </div>
+
+          <!-- BLOC 3 : DÉTAIL CÔTE À CÔTE (GAINS vs DÉPENSES) -->
+          <div class="panel-grid">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>💰 Détail de mes Gains</h2>
+                  <p class="panel-sub" id="bilanGainsSub">Répartition par source & revenus en attente</p>
+                </div>
+                <button type="button" class="btn-emerald btn-sm" id="btnBilanAddInc">+ Revenu</button>
+              </div>
+              <div id="bilanGainsBody"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>💸 Détail de mes Dépenses</h2>
+                  <p class="panel-sub" id="bilanSpendSub">Catégories & ratio Utile vs Plaisir</p>
+                </div>
+                <button type="button" class="btn-primary btn-sm" id="btnBilanAddExp">+ Dépense</button>
+              </div>
+              <div id="bilanSpendBody"></div>
+            </div>
+          </div>
+
+          <!-- BLOC 4 : ÉVOLUTION SUR 6 MOIS -->
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>📈 Évolution mensuelle (6 derniers mois)</h2>
+                <p class="panel-sub">Comparatif Entrées vs Sorties — clique sur un mois pour ouvrir son bilan</p>
+              </div>
+              <div class="cal-legend" style="margin:0;">
+                <span><i class="cal-swatch s-inc"></i> Entrées</span>
+                <span><i class="cal-swatch s3"></i> Sorties (Fixes + Achats)</span>
+              </div>
+            </div>
+            <div id="bilanHistoryChart" class="history-chart"></div>
           </div>
         </div>
       </section>
@@ -731,7 +855,39 @@
     </div>
   </div>
 
+  <!-- MODAL : RÈGLES DU BUDGET DYNAMIQUE -->
+  <div id="budgetRulesModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h2>⚙️ Règles du Budget Dynamique</h2>
+        <button class="close-btn" data-close="budgetRulesModal">✕</button>
+      </div>
+      <form id="budgetRulesForm">
+        <div class="modal-body">
+          <p class="panel-sub">Ton enveloppe d'achats s'adapte automatiquement à tes gains réels du mois après déduction de tes charges fixes.</p>
+
+          <label class="field-label">Objectif d'épargne sur le reste après fixes : <b id="ruleSaveRateLbl">70 %</b></label>
+          <input type="range" id="ruleSaveRate" min="10" max="90" step="5" value="70" style="width:100%;accent-color:#10b981;">
+          <div class="split-row split-between" style="font-size:11.5px;">
+            <span>Épargne (Livret A + PEA) : <b id="ruleSaveSplit">70 %</b></span>
+            <span>Achats libres : <b id="ruleSpendSplit">30 %</b></span>
+          </div>
+
+          <label class="field-label" style="margin-top:8px;">Plancher d'achats libres en Mode Survie (€)</label>
+          <input type="number" step="5" min="0" max="300" id="ruleSurvivalFloor" class="input" value="30" required>
+          <span class="muted">Utilisé automatiquement les mois où tu gagnes 0 € (ou moins que tes charges fixes).</span>
+
+          <div class="sim-preview" id="rulePreviewBox" style="margin-top:4px;"></div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn-secondary" data-close="budgetRulesModal">Annuler</button>
+          <button type="submit" class="btn-emerald" id="btnSaveBudgetRules">💾 Enregistrer les règles</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
-  <script src="./app.js?v=21"></script>
+  <script src="./app.js?v=22"></script>
 </body>
 </html>

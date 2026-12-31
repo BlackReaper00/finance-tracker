@@ -1,7 +1,8 @@
 const STORAGE = {
   URL: 'fintracker_api_url',
   TOKEN: 'fintracker_api_token',
-  CACHE: 'fintracker_cache_v4'
+  CACHE: 'fintracker_cache_v4',
+  RULES: 'fintracker_budget_rules_v1'
 };
 
 const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbxAmRvMv_qBlPLRp6fNHw8qEaJmJW7dPIueBL2q44b7wYBLDIMcLcDlZ7jGFAVp0cQljg/exec';
@@ -23,15 +24,81 @@ function catInfo(name) {
 const nowInit = new Date();
 const state = {
   view: 'cockpit',
-  expSub: 'calendar', // 'calendar' | 'journal' | 'subs'
+  expSub: 'calendar', // 'calendar' | 'journal' | 'bilan'
   donutMode: 'funds', // 'funds' | 'spending'
   data: null,
   calYear: nowInit.getFullYear(),
   calMonth: nowInit.getMonth(),
+  bilanYear: nowInit.getFullYear(),
+  bilanMonth: nowInit.getMonth(),
+  bilanScope: 'month', // 'month' | 'year' | 'all'
   selectedDay: null,
   journalPeriod: 'month', // 'month' | 'year' | 'all'
   journalLimit: 40
 };
+
+function getBudgetRules() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE.RULES) || 'null');
+    if (saved && isFinite(Number(saved.savingsRate)) && isFinite(Number(saved.survivalFloor))) {
+      return {
+        savingsRate: Math.max(10, Math.min(90, Number(saved.savingsRate))),
+        survivalFloor: Math.max(0, Math.min(500, Number(saved.survivalFloor)))
+      };
+    }
+  } catch {}
+  return { savingsRate: 70, survivalFloor: 30 };
+}
+
+function saveBudgetRulesLocal(rules) {
+  try { localStorage.setItem(STORAGE.RULES, JSON.stringify(rules)); } catch {}
+}
+
+function computeDynamicBudget(monthIn, fixedMois, varMois, tresorerie) {
+  const rules = getBudgetRules();
+  const inc = Math.max(0, Number(monthIn || 0));
+  const fix = Math.max(0, Number(fixedMois || 0));
+  const vari = Math.max(0, Number(varMois || 0));
+  const cash = Math.max(0, Number(tresorerie || 0));
+
+  const afterFixed = Math.round((inc - fix) * 100) / 100;
+  const isSurvival = afterFixed <= 0;
+  const savingsTarget = isSurvival ? 0 : Math.round(afterFixed * (rules.savingsRate / 100) * 100) / 100;
+  const varAllowance = isSurvival ? rules.survivalFloor : Math.round((afterFixed - savingsTarget) * 100) / 100;
+  const totalOut = Math.round((fix + vari) * 100) / 100;
+  const netMonth = Math.round((inc - totalOut) * 100) / 100;
+  const varDelta = Math.round((varAllowance - vari) * 100) / 100;
+  const realSavingsRate = inc > 0 ? Math.round((netMonth / inc) * 1000) / 10 : 0;
+  const monthlyBurn = Math.max(fix + rules.survivalFloor, 1);
+  const runwayMonths = Math.round((cash / monthlyBurn) * 10) / 10;
+
+  let status = 'ok';
+  let verdict = '';
+  if (isSurvival) {
+    if (varDelta >= 0) {
+      status = 'warn';
+      verdict = `🛡️ Mode Survie actif (0 € de surplus) : il te reste ${eur(varDelta)} d'achats libres sur ton plancher de ${eur(rules.survivalFloor)} • Runway cash : ${runwayMonths} mois.`;
+    } else {
+      status = 'err';
+      verdict = `🛡️ Mode Survie dépassé de ${eur(Math.abs(varDelta))} (achats ${eur(vari)} vs plancher ${eur(rules.survivalFloor)}) • Runway cash : ${runwayMonths} mois.`;
+    }
+  } else if (netMonth < 0) {
+    status = 'err';
+    verdict = `🔴 Déficit de ${eur(netMonth)} ce mois-ci : tes sorties (${eur(totalOut)}) dépassent tes gains (${eur(inc)}).`;
+  } else if (varDelta >= 0) {
+    status = 'ok';
+    verdict = `🟢 Objectif d'épargne respecté ! Il te reste encore ${eur(varDelta)} d'achats libres sans toucher à ta cible de ${eur(savingsTarget)}.`;
+  } else {
+    status = 'warn';
+    verdict = `🟡 Solde net positif (+${eur(netMonth)}), mais ton enveloppe achats libres (${eur(varAllowance)}) est dépassée de ${eur(Math.abs(varDelta))} — épargne réduite à ${eur(netMonth)} au lieu de ${eur(savingsTarget)}.`;
+  }
+
+  return {
+    rules, inc, fix, vari, afterFixed, isSurvival,
+    savingsTarget, varAllowance, totalOut, netMonth, varDelta,
+    realSavingsRate, runwayMonths, status, verdict
+  };
+}
 
 const $ = (id) => document.getElementById(id);
 const eur = (n) => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(Number(n || 0));
@@ -144,40 +211,55 @@ function renderAll() {
   $('valLivret').textContent = eur(k.livretASolde);
   $('valPea').textContent = eur(k.peaSolde);
 
-  // ===== COCKPIT ÉTAGE 3 (Gauche) : BUDGET BICOLORE =====
+  // ===== COCKPIT ÉTAGE 3 (Gauche) : BUDGET DYNAMIQUE =====
   const fixedMois = Math.max(0, Number(k.abosMois || 0));
   const varMois = Math.max(0, Number(k.achatsMois || 0));
-  const usedMonth = Math.round((fixedMois + varMois) * 100) / 100;
-  const marge = Math.round((budgetCap - usedMonth) * 100) / 100;
-
-  $('budgetCapLbl').textContent = eur(budgetCap);
-  $('budgetUsedSub').textContent = `${eur(usedMonth)} engagés sur ${eur(budgetCap)} ce mois-ci`;
-
-  const fixedPct = budgetCap > 0 ? Math.min(100, (fixedMois / budgetCap) * 100) : 0;
-  const varPct = budgetCap > 0 ? Math.min(100 - fixedPct, (varMois / budgetCap) * 100) : 0;
-  $('budgetSegFixed').style.width = `${fixedPct.toFixed(1)}%`;
-  const varSeg = $('budgetSegVar');
-  varSeg.style.width = `${varPct.toFixed(1)}%`;
-  varSeg.className = 'bicolor-seg ' + (marge < 0 ? 'over' : 'var');
-
-  const rb = $('budgetResteBadge');
-  rb.textContent = marge >= 0 ? `Marge : ${eur(marge)}` : `Dépassé : ${eur(marge)}`;
-  rb.className = 'pill-badge ' + (marge < 0 ? 'err' : marge < 20 ? 'warn' : 'ok');
-
-  $('statAbosMois').textContent = eur(fixedMois);
-  $('statAchats').textContent = eur(varMois);
-  $('statMarge').textContent = eur(marge);
-
   const nowCur = new Date();
   const curMonthPrefix = `${nowCur.getFullYear()}-${String(nowCur.getMonth() + 1).padStart(2, '0')}`;
   const monthIn = (d.incomes || [])
     .filter((i) => i.received && String(i.date || '').startsWith(curMonthPrefix))
     .reduce((s, i) => s + Number(i.amount || 0), 0);
-  const monthNet = Math.round((monthIn - usedMonth) * 100) / 100;
+
+  const dyn = computeDynamicBudget(monthIn, fixedMois, varMois, cashVal);
+  $('budgetUsedSub').textContent = dyn.isSurvival
+    ? `Mode Survie • Plancher achats ${eur(dyn.rules.survivalFloor)} + Fixes ${eur(fixedMois)}`
+    : `Règle ${dyn.rules.savingsRate} % épargne / ${100 - dyn.rules.savingsRate} % achats sur le reste après fixes`;
+
+  const modeBadge = $('budgetModeBadge');
+  if (dyn.isSurvival) {
+    modeBadge.textContent = '🛡️ Mode Survie';
+    modeBadge.className = 'pill-badge warn';
+  } else if (dyn.netMonth < 0) {
+    modeBadge.textContent = `🔴 Déficit ${eur(dyn.netMonth)}`;
+    modeBadge.className = 'pill-badge err';
+  } else {
+    modeBadge.textContent = `🚀 Épargne ${dyn.realSavingsRate} %`;
+    modeBadge.className = 'pill-badge ' + (dyn.varDelta >= 0 ? 'ok' : 'warn');
+  }
+
+  const barBase = Math.max(monthIn, dyn.totalOut, fixedMois + dyn.varAllowance, 1);
+  const fixedPct = Math.min(100, (fixedMois / barBase) * 100);
+  const varPct = Math.min(100 - fixedPct, (varMois / barBase) * 100);
+  const savePctBar = dyn.netMonth > 0 ? Math.max(0, 100 - fixedPct - varPct) : 0;
+  $('budgetSegFixed').style.width = `${fixedPct.toFixed(1)}%`;
+  const varSeg = $('budgetSegVar');
+  varSeg.style.width = `${varPct.toFixed(1)}%`;
+  varSeg.className = 'bicolor-seg ' + (dyn.varDelta < 0 ? 'over' : 'var');
+  $('budgetSegSave').style.width = `${savePctBar.toFixed(1)}%`;
+
+  $('statAbosMois').textContent = eur(fixedMois);
+  $('statAchats').textContent = eur(varMois);
+  $('statVarAllow').textContent = eur(dyn.varAllowance);
+
   $('cockpitMonthIn').textContent = monthIn > 0 ? `+${eur(monthIn)}` : '0,00 €';
   const netEl = $('cockpitMonthNet');
-  netEl.textContent = `${monthNet > 0 ? '+' : ''}${eur(monthNet)}`;
-  netEl.style.color = monthNet > 0 ? '#34d399' : (monthNet < 0 ? '#f87171' : 'var(--text)');
+  netEl.textContent = `${dyn.netMonth > 0 ? '+' : ''}${eur(dyn.netMonth)}`;
+  netEl.style.color = dyn.netMonth > 0 ? '#34d399' : (dyn.netMonth < 0 ? '#f87171' : 'var(--text)');
+  $('cockpitSaveTarget').textContent = dyn.isSurvival ? 'Survie' : eur(dyn.savingsTarget);
+
+  const vEl = $('cockpitBudgetVerdict');
+  vEl.textContent = dyn.verdict;
+  vEl.className = 'budget-verdict ' + dyn.status;
 
   renderGrandDonut();
   renderCockpitBottom();
@@ -225,9 +307,8 @@ function renderGrandDonut() {
     const now = new Date();
     const curMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const monthName = now.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
-    const budgetCap = Number(k.budgetMensuel || 100);
     $('donutHubTitle').textContent = `📊 Dépenses de ${monthName}`;
-    $('donutHubSub').textContent = `Aligné sur ton budget (${eur(budgetCap)}) — clique une catégorie pour ouvrir le journal filtré`;
+    $('donutHubSub').textContent = `Clique une catégorie pour ouvrir le journal filtré (Fixes + Achats)`;
     centerTitle = 'Total du mois';
 
     const catMap = new Map();
@@ -656,8 +737,9 @@ function renderExpensesSection() {
   const activeCount = (state.data?.subscriptions || []).filter((s) => s.active).length;
   $('subTabCount').textContent = String(activeCount);
   renderCalendarAndAnalysis();
-  renderJournal();
   renderSubscriptionsTab();
+  renderJournal();
+  renderBilanTab();
 }
 
 // SOUS-VUE 2A : CALENDRIER + PANNEAU D'ANALYSE CONTEXTUEL
@@ -707,12 +789,11 @@ function renderCalendarAndAnalysis() {
 
   const totalOutflow = totalPurchases + totalPaidSubs;
   const netMonth = Math.round((totalIncomes - totalOutflow) * 100) / 100;
-  $('calSumIncomes').textContent = totalIncomes > 0 ? `+${eur(totalIncomes)}` : '0,00 €';
-  $('calSumPurchases').textContent = totalPurchases > 0 ? `-${eur(totalPurchases)}` : '0,00 €';
-  $('calSumSubs').textContent = totalPaidSubs > 0 ? `-${eur(totalPaidSubs)}` : '0,00 €';
-  const netEl = $('calSumNet');
-  netEl.textContent = `${netMonth > 0 ? '+' : ''}${eur(netMonth)}`;
-  netEl.style.color = netMonth > 0 ? '#34d399' : (netMonth < 0 ? '#f87171' : 'var(--text)');
+  $('calCompactStrip').innerHTML = `
+    <span>💰 Entrées : <b style="color:#34d399;">${totalIncomes > 0 ? '+' + eur(totalIncomes) : '0,00 €'}</b></span>
+    <span>💸 Sorties : <b style="color:#f87171;">-${eur(totalOutflow)}</b> <span class="muted">(Achats ${eur(totalPurchases)} • Fixes ${eur(totalPaidSubs)})</span></span>
+    <span>⚖️ Net : <b style="color:${netMonth > 0 ? '#34d399' : (netMonth < 0 ? '#f87171' : 'var(--text)')};">${netMonth > 0 ? '+' : ''}${eur(netMonth)}</b></span>
+  `;
 
   const daysInMonth = new Date(y, m + 1, 0).getDate();
   const firstDow = (new Date(y, m, 1).getDay() + 6) % 7;
@@ -834,16 +915,15 @@ function renderCalendarAndAnalysis() {
       ? `<div class="mini-list">${rowsHtml}</div>`
       : '<div class="empty-mini">Rien ce jour-là — utilise « + Revenu » ou « + Dépense » pour noter une opération à cette date.</div>';
   } else {
-    sideTitle.textContent = `📊 Analyse — ${monthLbl}`;
+    sideTitle.textContent = `📅 Activité — ${monthLbl}`;
     sideSub.textContent = 'Clique sur une date à gauche pour inspecter ou ajouter sur un jour précis';
     sideActs.innerHTML = '';
 
-    // Pipeline revenus en attente (tous mois confondus, pour ne jamais oublier d'encaisser!)
     const pendingIncs = (state.data?.incomes || []).filter((i) => !i.received);
     const pendingHtml = pendingIncs.length
       ? `<div class="mini-section-title">⏳ Revenus en attente d'encaissement</div>
          <div class="mini-list" style="margin-bottom:14px;">${pendingIncs.map((inc) => `
-          <div class="mini-row is-inc">
+          <div class="mini-row is-inc is-future">
             <div class="mini-row-left">
               <b>💰 ${esc(inc.label)}</b>
               <span class="muted">${esc(inc.date)} • ${esc(fmtAccLabel(inc.account))} • ${esc(inc.status)}</span>
@@ -855,31 +935,9 @@ function renderCalendarAndAnalysis() {
           </div>`).join('')}</div>`
       : '';
 
-    const cats = new Map();
-    exps.forEach((e) => cats.set(e.category || 'Autre', (cats.get(e.category || 'Autre') || 0) + e.amount));
-    if (totalPaidSubs > 0) cats.set('__SUBS__', totalPaidSubs);
-    const sortedCats = Array.from(cats.entries()).sort((a, b) => b[1] - a[1]);
-
-    const catHtml = sortedCats.length
-      ? `<div class="mini-section-title">Répartition des sorties du mois</div>
-         <div class="cat-bar-list">${sortedCats.map(([key, val]) => {
-          const isSub = key === '__SUBS__';
-          const meta = isSub ? { icon: '🔄', color: '#8b5cf6' } : catInfo(key);
-          const pct = totalOutflow > 0 ? Math.round((val / totalOutflow) * 100) : 0;
-          return `
-            <div class="cat-bar-item" data-jump-cat="${esc(key)}">
-              <div class="cat-bar-top">
-                <span>${meta.icon} <b>${esc(isSub ? 'Charges fixes (Abos)' : key)}</b></span>
-                <span><b>-${eur(val)}</b> <span class="muted">(${pct}%)</span></span>
-              </div>
-              <div class="cat-bar-track"><div class="cat-bar-fill" style="width:${pct}%;background:${meta.color}"></div></div>
-            </div>`;
-        }).join('')}</div>`
-      : '<div class="empty-mini">Aucune sortie enregistrée ce mois-ci.</div>';
-
-    const top3 = [...exps].sort((a, b) => b.amount - a.amount).slice(0, 3);
+    const top3 = [...exps].sort((a, b) => b.amount - a.amount).slice(0, 4);
     const topHtml = top3.length
-      ? `<div class="mini-section-title" style="margin-top:16px;">Top achats du mois</div>
+      ? `<div class="mini-section-title">Plus grosses dépenses du mois</div>
          <div class="mini-list">${top3.map((e) => `
           <div class="mini-row is-exp">
             <div class="mini-row-left">
@@ -888,9 +946,15 @@ function renderCalendarAndAnalysis() {
             </div>
             <div class="mini-row-right"><b class="tx-amount neg">-${eur(e.amount)}</b></div>
           </div>`).join('')}</div>`
-      : '';
+      : '<div class="empty-mini">Aucune dépense variable enregistrée ce mois-ci.</div>';
 
-    sideBody.innerHTML = pendingHtml + catHtml + topHtml;
+    const ctaHtml = `
+      <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span class="muted">Analyse complète gains, budget dynamique & graphiques</span>
+        <button type="button" class="btn-secondary btn-sm" id="btnSideGoBilan">📊 Ouvrir Bilan & Cashflow →</button>
+      </div>`;
+
+    sideBody.innerHTML = pendingHtml + topHtml + ctaHtml;
   }
 }
 
@@ -986,7 +1050,7 @@ function renderJournal() {
     : '';
 }
 
-// SOUS-VUE 2C : ABONNEMENTS UNIFIÉS (TRIÉS PAR ÉCHÉANCE)
+// BANDEAU ABONNEMENTS INTÉGRÉ DANS JOURNAL & ABOS
 function renderSubscriptionsTab() {
   const subs = state.data?.subscriptions || [];
   const upcoming = getUpcomingSubs();
@@ -994,21 +1058,15 @@ function renderSubscriptionsTab() {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
-  $('subsKpiMonth').textContent = eur(k.abosMois);
-  $('subsKpiActiveCount').textContent = `${upcoming.length} actif(s) • ${subs.length - upcoming.length} en pause`;
-  $('subsKpiYear').textContent = eur(k.abosAn);
-
+  $('subsSummaryLine').textContent = `${upcoming.length} actif(s) • ${eur(k.abosMois)} / mois • ${eur(k.abosAn)} / an projeté`;
   if (upcoming.length) {
     const first = upcoming[0];
-    const dStr = first.nextDate.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: 'short' });
-    $('subsKpiNext').textContent = `${first.name} (${eur(first.debitAmount)})`;
-    $('subsKpiNextSub').textContent = `${dStr} • J-${first.daysLeft} • ${fmtAccLabel(first.account)}`;
+    const dStr = first.nextDate.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' });
+    $('subsNextPill').textContent = `Prochain : ${first.name} (${eur(first.debitAmount)}) • ${dStr} (J-${first.daysLeft})`;
   } else {
-    $('subsKpiNext').textContent = '—';
-    $('subsKpiNextSub').textContent = 'Aucun prélèvement prévu';
+    $('subsNextPill').textContent = 'Aucun prélèvement actif';
   }
 
-  // Tri unifié : actifs du plus proche au plus lointain, puis suspendus en bas
   const enriched = subs.map((s) => {
     const dt = s.active ? nextBillingDate(s) : null;
     const daysLeft = dt ? Math.round((dt - today) / 86400000) : 9999;
@@ -1018,35 +1076,335 @@ function renderSubscriptionsTab() {
   $('subsList').innerHTML = enriched.length
     ? enriched.map((s) => {
         const nextStr = s.nextDate
-          ? s.nextDate.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })
+          ? s.nextDate.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })
           : 'En pause';
         const soon = s.active && s.daysLeft <= 7;
         return `
           <div class="sub-card ${s.active ? (soon ? 'is-soon' : '') : 'paused'}">
             <div class="sub-head">
-              <div>
-                <strong style="font-size:15px;">${catInfo(s.category).icon} ${esc(s.name)}</strong>
+              <div style="min-width:0;">
+                <strong style="font-size:14px;">${catInfo(s.category).icon} ${esc(s.name)}</strong>
                 <div class="muted">${esc(fmtAccLabel(s.account))} • ${cycleLabel(s.cycleDays)}</div>
               </div>
-              <div style="display:flex;gap:5px;align-items:center;">
+              <div style="display:flex;gap:4px;align-items:center;">
                 ${s.active ? `<span class="due-chip ${soon ? 'soon' : ''}">J-${s.daysLeft}</span>` : ''}
-                <button class="btn-sm ${s.active ? 'btn-emerald' : 'btn-secondary'}" data-toggle-sub="${esc(s.id)}" data-active="${s.active ? '1' : '0'}">
-                  ${s.active ? '🟢 Actif' : '⏸️ Pause'}
+                <button class="btn-sm ${s.active ? 'btn-emerald' : 'btn-secondary'}" data-toggle-sub="${esc(s.id)}" data-active="${s.active ? '1' : '0'}" title="Activer / Pause">
+                  ${s.active ? '🟢' : '⏸️'}
                 </button>
                 <button class="btn-secondary btn-sm" data-edit-sub="${esc(s.id)}" title="Modifier">✏️</button>
                 <button class="btn-danger btn-sm" data-del-sub="${esc(s.id)}" title="Supprimer">🗑️</button>
               </div>
             </div>
             <div class="sub-card-foot">
-              <div class="sub-price">${eur(s.debitAmt)} <span class="muted">${s.cycleDays === 28 ? '/ 28j' : (s.cycleDays === 365 ? '/ an' : '/ mois')}</span></div>
-              <div style="text-align:right;">
-                <div style="font-size:12.5px;font-weight:700;">${s.active ? '📅 ' + nextStr : '⏸️ Suspendu'}</div>
-                <div class="muted">${eur(s.yearly)} / an</div>
+              <div class="sub-price" style="font-size:16px;">${eur(s.debitAmt)} <span class="muted">${s.cycleDays === 28 ? '/ 28j' : (s.cycleDays === 365 ? '/ an' : '/ mois')}</span></div>
+              <div style="text-align:right;font-size:12px;">
+                <b>${s.active ? '📅 ' + nextStr : '⏸️ Pause'}</b> • <span class="muted">${eur(s.yearly)}/an</span>
               </div>
             </div>
           </div>`;
       }).join('')
     : '<div class="empty-mini">Aucun abonnement.</div>';
+}
+
+// SOUS-VUE 2C : BILAN & CASHFLOW DÉTAILLÉ
+function computePeriodData(scope, year, month) {
+  const d = state.data || {};
+  const allExps = (d.expenses || []).filter((e) => e.confirmed);
+  const allIncs = d.incomes || [];
+  const subs = d.subscriptions || [];
+  const now = new Date();
+  const curY = now.getFullYear();
+  const curM = now.getMonth();
+
+  let exps = [];
+  let incs = [];
+  let subOccs = [];
+  let label = '';
+
+  if (scope === 'month') {
+    const prefix = `${year}-${String(month + 1).padStart(2, '0')}`;
+    label = new Date(year, month, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+    exps = allExps.filter((e) => String(e.date || '').startsWith(prefix));
+    incs = allIncs.filter((i) => String(i.date || '').startsWith(prefix));
+    const isPastOrCur = year < curY || (year === curY && month <= curM);
+    subOccs = isPastOrCur
+      ? buildSubOccurrencesForMonth(subs, year, month).filter((s) => (year === curY && month === curM ? s.paid : true))
+      : buildSubOccurrencesForMonth(subs, year, month);
+  } else if (scope === 'year') {
+    const yStr = String(year);
+    label = `Année ${yStr}`;
+    exps = allExps.filter((e) => String(e.date || '').startsWith(yStr));
+    incs = allIncs.filter((i) => String(i.date || '').startsWith(yStr));
+    const monthsCovered = new Set([
+      ...exps.map((e) => Number(String(e.date).slice(5, 7)) - 1),
+      ...incs.map((i) => Number(String(i.date).slice(5, 7)) - 1)
+    ]);
+    if (year === curY) monthsCovered.add(curM);
+    monthsCovered.forEach((mIdx) => {
+      if (mIdx >= 0 && mIdx <= 11) {
+        buildSubOccurrencesForMonth(subs, year, mIdx)
+          .filter((s) => (year === curY && mIdx === curM ? s.paid : true))
+          .forEach((s) => subOccs.push(s));
+      }
+    });
+  } else {
+    label = 'Tout l\'historique';
+    exps = allExps;
+    incs = allIncs;
+    const ymSet = new Set([
+      ...exps.map((e) => String(e.date || '').slice(0, 7)),
+      ...incs.map((i) => String(i.date || '').slice(0, 7)),
+      `${curY}-${String(curM + 1).padStart(2, '0')}`
+    ]);
+    ymSet.forEach((ym) => {
+      const [yy, mm] = ym.split('-').map(Number);
+      if (yy && mm) {
+        buildSubOccurrencesForMonth(subs, yy, mm - 1)
+          .filter((s) => (yy === curY && mm - 1 === curM ? s.paid : true))
+          .forEach((s) => subOccs.push(s));
+      }
+    });
+  }
+
+  const receivedIncs = incs.filter((i) => i.received);
+  const pendingIncs = incs.filter((i) => !i.received);
+  const sumIn = Math.round(receivedIncs.reduce((s, i) => s + i.amount, 0) * 100) / 100;
+  const sumFix = Math.round(subOccs.reduce((s, x) => s + x.amount, 0) * 100) / 100;
+  const sumVar = Math.round(exps.reduce((s, x) => s + x.amount, 0) * 100) / 100;
+  const sumOut = Math.round((sumFix + sumVar) * 100) / 100;
+  const net = Math.round((sumIn - sumOut) * 100) / 100;
+
+  return { label, exps, incs, receivedIncs, pendingIncs, subOccs, sumIn, sumFix, sumVar, sumOut, net };
+}
+
+function renderBilanTab() {
+  if (!state.data) return;
+  const scope = state.bilanScope;
+  document.querySelectorAll('[data-b-scope]').forEach((b) => b.classList.toggle('active', b.dataset.bScope === scope));
+  $('bilanPrev').style.visibility = scope === 'all' ? 'hidden' : 'visible';
+  $('bilanNext').style.visibility = scope === 'all' ? 'hidden' : 'visible';
+
+  const p = computePeriodData(scope, state.bilanYear, state.bilanMonth);
+  $('bilanPeriodLbl').textContent = p.label;
+
+  // 1. Cascade du Cashflow
+  $('bilanIn').textContent = p.sumIn > 0 ? `+${eur(p.sumIn)}` : '0,00 €';
+  $('bilanInSub').textContent = `${p.receivedIncs.length} entrée(s) encaissée(s)`;
+  $('bilanFix').textContent = `-${eur(p.sumFix)}`;
+  $('bilanFixPct').textContent = p.sumIn > 0 ? `${Math.round((p.sumFix / p.sumIn) * 100)} % des gains` : `${p.subOccs.length} prélèvement(s)`;
+  $('bilanVar').textContent = `-${eur(p.sumVar)}`;
+  $('bilanVarPct').textContent = p.sumIn > 0 ? `${Math.round((p.sumVar / p.sumIn) * 100)} % des gains` : `${p.exps.length} achat(s)`;
+  $('bilanNet').textContent = `${p.net > 0 ? '+' : ''}${eur(p.net)}`;
+  $('bilanNetCard').classList.toggle('neg', p.net < 0);
+
+  const saveRate = p.sumIn > 0 ? Math.round((p.net / p.sumIn) * 1000) / 10 : 0;
+  $('bilanNetSub').textContent = p.net >= 0 ? 'Excédent conservé' : 'Déficit sur la période';
+
+  const ratePill = $('bilanSavingsRatePill');
+  if (p.sumIn <= 0) {
+    ratePill.textContent = p.sumOut > 0 ? 'Aucune entrée sur la période' : 'Période vierge';
+    ratePill.className = 'pill-badge ' + (p.sumOut > 0 ? 'warn' : '');
+  } else {
+    ratePill.textContent = `Taux d'épargne réel : ${saveRate} %`;
+    ratePill.className = 'pill-badge ' + (saveRate >= 50 ? 'ok' : saveRate > 0 ? 'warn' : 'err');
+  }
+
+  const base = Math.max(p.sumIn, p.sumOut, 1);
+  const fixW = (p.sumFix / base) * 100;
+  const varW = (p.sumVar / base) * 100;
+  const savW = p.net > 0 ? Math.max(0, 100 - fixW - varW) : 0;
+  $('bilanBarFix').style.width = `${fixW.toFixed(1)}%`;
+  $('bilanBarVar').style.width = `${varW.toFixed(1)}%`;
+  $('bilanBarVar').className = 'bicolor-seg ' + (p.net < 0 ? 'over' : 'var');
+  $('bilanBarSave').style.width = `${savW.toFixed(1)}%`;
+  $('bilanBarLegend').innerHTML = `
+    <span><i class="dot-inline fixed"></i> Fixes : <b>${eur(p.sumFix)}</b> (${Math.round(fixW)} %)</span>
+    <span><i class="dot-inline var"></i> Variables : <b>${eur(p.sumVar)}</b> (${Math.round(varW)} %)</span>
+    <span><i class="dot-inline free"></i> ${p.net >= 0 ? 'Épargne nette' : 'Déficit'} : <b style="color:${p.net >= 0 ? '#34d399' : '#f87171'};">${p.net > 0 ? '+' : ''}${eur(p.net)}</b></span>
+  `;
+
+  // 2. Budget Dynamique (sur le mois sélectionné, ou agrégé)
+  const cashVal = Number(state.data?.kpis?.tresorerie || 0);
+  const dyn = computeDynamicBudget(p.sumIn, p.sumFix, p.sumVar, cashVal);
+  $('bilanDynFormula').textContent = dyn.isSurvival
+    ? `Mode Survie : plancher achats libres fixé à ${eur(dyn.rules.survivalFloor)} • Runway cash : ${dyn.runwayMonths} mois`
+    : `Règle active : ${dyn.rules.savingsRate} % épargne cible / ${100 - dyn.rules.savingsRate} % achats libres sur le reste après charges fixes`;
+
+  const dPill = $('bilanDynModePill');
+  dPill.textContent = dyn.isSurvival ? '🛡️ Mode Survie' : `🚀 Mode Normal (${dyn.rules.savingsRate} % épargne)`;
+  dPill.className = 'pill-badge ' + (dyn.status === 'ok' ? 'ok' : dyn.status === 'warn' ? 'warn' : 'err');
+
+  $('bilanAfterFixed').textContent = `${dyn.afterFixed > 0 ? '+' : ''}${eur(dyn.afterFixed)}`;
+  $('bilanAfterFixed').style.color = dyn.afterFixed > 0 ? '#34d399' : '#f87171';
+  $('bilanAfterFixedSub').textContent = `${eur(p.sumIn)} − ${eur(p.sumFix)} fixes`;
+
+  $('bilanVarAllow').textContent = `${eur(p.sumVar)} / ${eur(dyn.varAllowance)}`;
+  $('bilanVarAllow').style.color = dyn.varDelta >= 0 ? '#60a5fa' : '#f87171';
+  $('bilanVarAllowSub').textContent = dyn.varDelta >= 0
+    ? `Marge restante : +${eur(dyn.varDelta)}`
+    : `Dépassement de ${eur(Math.abs(dyn.varDelta))}`;
+
+  $('bilanSaveCompare').textContent = dyn.isSurvival ? '—' : `${eur(Math.max(0, p.net))} / ${eur(dyn.savingsTarget)}`;
+  $('bilanSaveCompare').style.color = p.net >= dyn.savingsTarget && !dyn.isSurvival ? '#34d399' : '#c4b5fd';
+  $('bilanSaveCompareSub').textContent = dyn.isSurvival
+    ? `Priorité : préserver la trésorerie (${eur(cashVal)})`
+    : (p.net >= dyn.savingsTarget ? '✅ Objectif atteint' : `Manque ${eur(Math.max(0, dyn.savingsTarget - Math.max(0, p.net)))} pour la cible`);
+
+  const bv = $('bilanDynVerdict');
+  bv.textContent = dyn.verdict;
+  bv.className = 'budget-verdict ' + dyn.status;
+
+  const trBtn = $('btnBilanTransferSurplus');
+  if (p.net >= 5 && scope === 'month') {
+    trBtn.classList.remove('hidden');
+    trBtn.textContent = `🏦 Virer +${eur(p.net)} vers Livret A →`;
+    trBtn.dataset.amount = String(p.net);
+  } else {
+    trBtn.classList.add('hidden');
+  }
+
+  // 3A. Détail des Gains (par source + en attente)
+  const srcMap = new Map();
+  p.receivedIncs.forEach((inc) => {
+    const key = inc.category || inc.source || 'Autre revenu';
+    srcMap.set(key, (srcMap.get(key) || 0) + inc.amount);
+  });
+  const sortedSrc = Array.from(srcMap.entries()).sort((a, b) => b[1] - a[1]);
+  const gainsBars = sortedSrc.length
+    ? `<div class="cat-bar-list">${sortedSrc.map(([kName, val]) => {
+        const pct = p.sumIn > 0 ? Math.round((val / p.sumIn) * 100) : 0;
+        return `
+          <div class="cat-bar-item">
+            <div class="cat-bar-top">
+              <span>💰 <b>${esc(kName)}</b></span>
+              <span><b style="color:#34d399;">+${eur(val)}</b> <span class="muted">(${pct} %)</span></span>
+            </div>
+            <div class="cat-bar-track"><div class="cat-bar-fill" style="width:${pct}%;background:#10b981;"></div></div>
+          </div>`;
+      }).join('')}</div>`
+    : '<div class="empty-mini">Aucun revenu encaissé sur cette période.</div>';
+
+  const incItemsHtml = p.receivedIncs.length
+    ? `<div class="mini-section-title" style="margin-top:14px;">Opérations encaissées</div>
+       <div class="mini-list">${p.receivedIncs.map((inc) => `
+        <div class="mini-row is-inc">
+          <div class="mini-row-left">
+            <b>💰 ${esc(inc.label)}</b>
+            <span class="muted">${esc(inc.date)} • ${esc(fmtAccLabel(inc.account))}</span>
+          </div>
+          <div class="mini-row-right"><b class="tx-amount pos">+${eur(inc.amount)}</b></div>
+        </div>`).join('')}</div>`
+    : '';
+
+  const allPending = (state.data?.incomes || []).filter((i) => !i.received);
+  const pendHtml = allPending.length
+    ? `<div class="mini-section-title" style="margin-top:14px;">⏳ Revenus en attente d'encaissement</div>
+       <div class="mini-list">${allPending.map((inc) => `
+        <div class="mini-row is-inc is-future">
+          <div class="mini-row-left">
+            <b>💰 ${esc(inc.label)}</b>
+            <span class="muted">${esc(inc.date)} • ${esc(fmtAccLabel(inc.account))} • ${esc(inc.status)}</span>
+          </div>
+          <div class="mini-row-right">
+            <b class="tx-amount sim">+${eur(inc.amount)}</b>
+            <button type="button" class="btn-emerald btn-sm" data-inc-id="${esc(inc.id)}" data-next="Encaissé">🟢 Encaisser</button>
+          </div>
+        </div>`).join('')}</div>`
+    : '';
+
+  $('bilanGainsBody').innerHTML = gainsBars + incItemsHtml + pendHtml;
+
+  // 3B. Détail des Dépenses (catégories + Utile vs Plaisir)
+  const catMap = new Map();
+  p.exps.forEach((e) => catMap.set(e.category || 'Autre', (catMap.get(e.category || 'Autre') || 0) + e.amount));
+  if (p.sumFix > 0) catMap.set('__SUBS__', p.sumFix);
+  const sortedCats = Array.from(catMap.entries()).sort((a, b) => b[1] - a[1]);
+
+  const spendBars = sortedCats.length
+    ? `<div class="cat-bar-list">${sortedCats.map(([key, val]) => {
+        const isSub = key === '__SUBS__';
+        const meta = isSub ? { icon: '🔄', color: '#8b5cf6' } : catInfo(key);
+        const pct = p.sumOut > 0 ? Math.round((val / p.sumOut) * 100) : 0;
+        return `
+          <div class="cat-bar-item" data-bilan-cat="${esc(key)}">
+            <div class="cat-bar-top">
+              <span>${meta.icon} <b>${esc(isSub ? 'Charges fixes (Abos)' : key)}</b></span>
+              <span><b>-${eur(val)}</b> <span class="muted">(${pct} %)</span></span>
+            </div>
+            <div class="cat-bar-track"><div class="cat-bar-fill" style="width:${pct}%;background:${meta.color};"></div></div>
+          </div>`;
+      }).join('')}</div>`
+    : '<div class="empty-mini">Aucune dépense sur cette période.</div>';
+
+  const usefulAmt = Math.round(
+    p.exps.filter((e) => /utile|invest/i.test(e.tag || '') || e.category === 'Sport & Santé' || e.category === 'Mobilité' || e.category === 'Tech & Outils')
+      .reduce((s, e) => s + e.amount, 0) * 100
+  ) / 100;
+  const pleasureAmt = Math.round(Math.max(0, p.sumVar - usefulAmt) * 100) / 100;
+  const usefulPct = p.sumVar > 0 ? Math.round((usefulAmt / p.sumVar) * 100) : 0;
+  const pleasurePct = p.sumVar > 0 ? 100 - usefulPct : 0;
+
+  const qualityHtml = p.sumVar > 0
+    ? `<div class="quality-box">
+         <div class="split-row split-between">
+           <span>✅ Utile / Santé : <b style="color:#34d399;">${eur(usefulAmt)} (${usefulPct} %)</b></span>
+           <span>🍿 Plaisir / Micro-fuites : <b style="color:#fbbf24;">${eur(pleasureAmt)} (${pleasurePct} %)</b></span>
+         </div>
+         <div class="bicolor-track" style="height:8px;">
+           <div class="bicolor-seg save" style="width:${usefulPct}%"></div>
+           <div class="bicolor-seg over" style="width:${pleasurePct}%"></div>
+         </div>
+       </div>`
+    : '';
+
+  $('bilanSpendBody').innerHTML = spendBars + qualityHtml;
+
+  // 4. Graphique SVG des 6 derniers mois
+  const anchorY = scope === 'month' ? state.bilanYear : new Date().getFullYear();
+  const anchorM = scope === 'month' ? state.bilanMonth : new Date().getMonth();
+  const months = [];
+  for (let off = -5; off <= 0; off++) {
+    const dt = new Date(anchorY, anchorM + off, 1);
+    const md = computePeriodData('month', dt.getFullYear(), dt.getMonth());
+    months.push({
+      y: dt.getFullYear(),
+      m: dt.getMonth(),
+      short: dt.toLocaleDateString('fr-FR', { month: 'short' }).replace('.', ''),
+      inVal: md.sumIn,
+      outVal: md.sumOut,
+      net: md.net
+    });
+  }
+
+  const maxV = Math.max(50, ...months.flatMap((x) => [x.inVal, x.outVal]));
+  const W = 720, H = 195, topPad = 26, botPad = 34, chartH = H - topPad - botPad;
+  const slotW = W / months.length;
+
+  const colsSvg = months.map((mo, i) => {
+    const cx = i * slotW + slotW / 2;
+    const hIn = Math.max(mo.inVal > 0 ? 4 : 0, (mo.inVal / maxV) * chartH);
+    const hOut = Math.max(mo.outVal > 0 ? 4 : 0, (mo.outVal / maxV) * chartH);
+    const yIn = topPad + chartH - hIn;
+    const yOut = topPad + chartH - hOut;
+    const active = scope === 'month' && mo.y === state.bilanYear && mo.m === state.bilanMonth;
+    const netTxt = mo.inVal === 0 && mo.outVal === 0 ? '—' : `${mo.net > 0 ? '+' : ''}${Math.round(mo.net)}€`;
+    const netCol = mo.net > 0 ? '#34d399' : (mo.net < 0 ? '#f87171' : '#64748b');
+
+    return `
+      <g class="history-bar-col" data-hist-y="${mo.y}" data-hist-m="${mo.m}">
+        ${active ? `<rect x="${(cx - 44).toFixed(1)}" y="4" width="88" height="${H - 8}" rx="10" fill="rgba(59,130,246,0.1)" stroke="rgba(59,130,246,0.35)"/>` : ''}
+        <text x="${cx.toFixed(1)}" y="19" text-anchor="middle" fill="${netCol}" font-size="11.5" font-weight="800">${netTxt}</text>
+        <rect x="${(cx - 24).toFixed(1)}" y="${yIn.toFixed(1)}" width="21" height="${hIn.toFixed(1)}" rx="5" fill="#10b981"/>
+        <rect x="${(cx + 3).toFixed(1)}" y="${yOut.toFixed(1)}" width="21" height="${hOut.toFixed(1)}" rx="5" fill="#f87171"/>
+        <text x="${cx.toFixed(1)}" y="${H - 12}" text-anchor="middle" fill="${active ? '#f8fafc' : '#94a3b8'}" font-size="12" font-weight="${active ? '800' : '600'}" style="text-transform:capitalize;">${esc(mo.short)} ${String(mo.y).slice(2)}</text>
+      </g>`;
+  }).join('');
+
+  $('bilanHistoryChart').innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:460px;height:auto;display:block;">
+      <line x1="10" y1="${topPad + chartH}" x2="${W - 10}" y2="${topPad + chartH}" stroke="rgba(148,163,184,0.2)" stroke-width="1"/>
+      ${colsSvg}
+    </svg>`;
 }
 
 // ===== PATRIMOINE & VIREMENTS =====
@@ -1312,7 +1670,15 @@ $('chooseSub').addEventListener('click', () => { closeModal('quickOpModal'); ope
 $('btnCockpitReconcile').addEventListener('click', () => openReconcileModal());
 $('btnAddSub2').addEventListener('click', () => openSubModal());
 $('btnGoExpenses').addEventListener('click', () => { switchView('expenses'); switchExpSub('journal'); });
-$('btnGoSubs').addEventListener('click', () => { switchView('expenses'); switchExpSub('subs'); });
+$('btnGoSubs').addEventListener('click', () => { switchView('expenses'); switchExpSub('journal'); });
+$('btnGoBilan').addEventListener('click', () => { switchView('expenses'); switchExpSub('bilan'); });
+$('btnCalGoBilan').addEventListener('click', () => {
+  state.bilanScope = 'month';
+  state.bilanYear = state.calYear;
+  state.bilanMonth = state.calMonth;
+  switchExpSub('bilan');
+  renderBilanTab();
+});
 $('btnExportCsv').addEventListener('click', exportCsv);
 
 const openSettings = () => {
@@ -1414,16 +1780,72 @@ $('calSidePanel').addEventListener('click', async (e) => {
   if (e.target.closest('#btnSideAddDay')) { openExpModal(state.selectedDay); return; }
   if (e.target.closest('#btnSideAddInc')) { openIncModal(state.selectedDay); return; }
   if (e.target.closest('#btnSideReset')) { state.selectedDay = null; renderCalendarAndAnalysis(); return; }
-  const jumpCat = e.target.closest('[data-jump-cat]');
-  if (jumpCat) {
-    $('expFilterCategory').value = jumpCat.dataset.jumpCat;
-    $('expSearch').value = '';
-    state.journalPeriod = 'month';
-    switchExpSub('journal');
-    renderJournal();
+  if (e.target.closest('#btnSideGoBilan')) {
+    state.bilanScope = 'month';
+    state.bilanYear = state.calYear;
+    state.bilanMonth = state.calMonth;
+    switchExpSub('bilan');
+    renderBilanTab();
     return;
   }
   await handleUnifiedOpsClick(e);
+});
+
+// Bilan & Cashflow controls
+$('bilanScopeSwitch').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-b-scope]');
+  if (!b) return;
+  state.bilanScope = b.dataset.bScope;
+  renderBilanTab();
+});
+$('bilanPrev').addEventListener('click', () => {
+  if (state.bilanScope === 'year') state.bilanYear -= 1;
+  else {
+    state.bilanMonth -= 1;
+    if (state.bilanMonth < 0) { state.bilanMonth = 11; state.bilanYear -= 1; }
+  }
+  renderBilanTab();
+});
+$('bilanNext').addEventListener('click', () => {
+  if (state.bilanScope === 'year') state.bilanYear += 1;
+  else {
+    state.bilanMonth += 1;
+    if (state.bilanMonth > 11) { state.bilanMonth = 0; state.bilanYear += 1; }
+  }
+  renderBilanTab();
+});
+$('btnBilanAddInc').addEventListener('click', () => openIncModal());
+$('btnBilanAddExp').addEventListener('click', () => openExpModal());
+$('btnBilanTransferSurplus').addEventListener('click', () => {
+  const amt = Number($('btnBilanTransferSurplus').dataset.amount || 0);
+  switchView('transfers');
+  const accounts = state.data?.accounts || [];
+  const bourso = accounts.find((a) => a.id === 'BOURSO');
+  const livret = accounts.find((a) => a.id === 'LIVRET_A');
+  if (bourso) $('trFrom').value = bourso.name;
+  if (livret) $('trTo').value = livret.name;
+  const safeAmt = bourso ? Math.min(amt, Math.max(0, bourso.available)) : amt;
+  $('trAmount').value = (Math.round(safeAmt * 100) / 100).toFixed(2);
+  $('trNote').value = 'Épargne mensuelle (excédent)';
+  updateTransferPreview();
+});
+$('bilanGainsBody').addEventListener('click', async (e) => { await handleUnifiedOpsClick(e); });
+$('bilanSpendBody').addEventListener('click', (e) => {
+  const catEl = e.target.closest('[data-bilan-cat]');
+  if (!catEl) return;
+  $('expFilterCategory').value = catEl.dataset.bilanCat;
+  $('expSearch').value = '';
+  state.journalPeriod = state.bilanScope === 'all' ? 'all' : (state.bilanScope === 'year' ? 'year' : 'month');
+  switchExpSub('journal');
+  renderJournal();
+});
+$('bilanHistoryChart').addEventListener('click', (e) => {
+  const col = e.target.closest('[data-hist-y]');
+  if (!col) return;
+  state.bilanScope = 'month';
+  state.bilanYear = Number(col.dataset.histY);
+  state.bilanMonth = Number(col.dataset.histM);
+  renderBilanTab();
 });
 
 // Journal complet
@@ -1641,15 +2063,46 @@ $('btnEditLivretGoal').addEventListener('click', async () => {
   } catch (err) { showToast('❌ ' + err.message, 'err'); }
 });
 
-$('btnEditBudget').addEventListener('click', async () => {
-  const cur = state.data?.kpis?.budgetMensuel || 100;
-  const val = prompt('Nouveau plafond de budget mensuel (€) :', cur);
-  if (!val || isNaN(Number(val)) || Number(val) <= 0) return;
+function updateRulePreview() {
+  const rate = Number($('ruleSaveRate').value || 70);
+  const floor = Number($('ruleSurvivalFloor').value || 30);
+  $('ruleSaveRateLbl').textContent = `${rate} %`;
+  $('ruleSaveSplit').textContent = `${rate} %`;
+  $('ruleSpendSplit').textContent = `${100 - rate} %`;
+  const fix = Number(state.data?.kpis?.abosMois || 38.14);
+  const ex700 = Math.max(0, 700 - fix);
+  const save700 = Math.round(ex700 * (rate / 100));
+  const spend700 = Math.round(ex700 - save700);
+  $('rulePreviewBox').innerHTML = `
+    <b>Simulation avec tes charges fixes (${eur(fix)}) :</b><br>
+    • Mois à <b>0 €</b> → 🛡️ Mode Survie : max <b>${eur(floor)}</b> d'achats libres.<br>
+    • Mois à <b>700 €</b> (CEJ + Intérim) → 🎯 <b>${eur(save700)}</b> épargne cible + 🛍️ <b>${eur(spend700)}</b> achats libres.
+  `;
+}
+
+function openBudgetRulesModal() {
+  const r = getBudgetRules();
+  $('ruleSaveRate').value = r.savingsRate;
+  $('ruleSurvivalFloor').value = r.survivalFloor;
+  updateRulePreview();
+  openModal('budgetRulesModal');
+}
+
+$('btnEditBudget').addEventListener('click', openBudgetRulesModal);
+$('btnBilanRules').addEventListener('click', openBudgetRulesModal);
+$('ruleSaveRate').addEventListener('input', updateRulePreview);
+$('ruleSurvivalFloor').addEventListener('input', updateRulePreview);
+$('budgetRulesForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const savingsRate = Math.max(10, Math.min(90, Number($('ruleSaveRate').value || 70)));
+  const survivalFloor = Math.max(0, Math.min(500, Number($('ruleSurvivalFloor').value || 30)));
+  saveBudgetRulesLocal({ savingsRate, survivalFloor });
+  closeModal('budgetRulesModal');
+  renderAll();
+  showToast(`✅ Budget dynamique : ${savingsRate} % épargne • survie ${eur(survivalFloor)}`, 'ok');
   try {
-    await apiPost({ action: 'update_config', config: { BUDGET_MENSUEL: Number(val) } });
-    showToast('✅ Plafond mensuel mis à jour', 'ok');
-    await loadAll(true);
-  } catch (err) { showToast('❌ ' + err.message, 'err'); }
+    await apiPost({ action: 'update_config', config: { TAUX_EPARGNE_CIBLE: savingsRate, PLANCHER_SURVIE: survivalFloor } });
+  } catch {}
 });
 
 $('btnSaveApi').addEventListener('click', async () => {
