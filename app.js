@@ -21,6 +21,12 @@ function catInfo(name) {
   return CAT_META[name] || { icon: '📦', color: '#94a3b8' };
 }
 
+const TRACKING_START_DATE = '2026-11-01';
+const TRACKING_START_YEAR = 2026;
+const TRACKING_START_MONTH = 10; // Novembre (0-indexé)
+const isTrackedDate = (iso) => String(iso || '') >= TRACKING_START_DATE;
+const isBeforeTrackingMonth = (y, m) => y < TRACKING_START_YEAR || (y === TRACKING_START_YEAR && m < TRACKING_START_MONTH);
+
 const nowInit = new Date();
 const state = {
   view: 'cockpit',
@@ -482,6 +488,7 @@ function cycleLabel(days) {
 
 // ===== VUE 2 : DÉPENSES & ABONNEMENTS (3 SOUS-VUES) =====
 function buildSubOccurrencesForMonth(subs, year, month) {
+  if (isBeforeTrackingMonth(year, month)) return [];
   const items = [];
   const monthStart = new Date(year, month, 1);
   const monthEnd = new Date(year, month + 1, 0);
@@ -493,6 +500,7 @@ function buildSubOccurrencesForMonth(subs, year, month) {
     const debitAmt = Number(s.amount || s.monthly || 0);
     const pushOcc = (dayNum) => {
       const iso = `${monthPrefix}-${String(dayNum).padStart(2, '0')}`;
+      if (iso < TRACKING_START_DATE) return;
       items.push({
         id: `AUTO-${s.id}-${iso}`,
         subId: s.id,
@@ -532,14 +540,21 @@ function buildSubOccurrencesForMonth(subs, year, month) {
   return items;
 }
 
-function buildPaidSubsRange(subs, startMonthOffset, endMonthOffset) {
+function buildPaidSubsSinceStart(subs) {
   const now = new Date();
+  const curY = now.getFullYear();
+  const curM = now.getMonth();
   const out = [];
-  for (let off = startMonthOffset; off <= endMonthOffset; off++) {
-    const d = new Date(now.getFullYear(), now.getMonth() + off, 1);
-    buildSubOccurrencesForMonth(subs, d.getFullYear(), d.getMonth())
+  let y = TRACKING_START_YEAR;
+  let m = TRACKING_START_MONTH;
+  let guard = 0;
+  while ((y < curY || (y === curY && m <= curM)) && guard < 240) {
+    buildSubOccurrencesForMonth(subs, y, m)
       .filter((x) => x.paid)
       .forEach((x) => out.push(x));
+    m += 1;
+    if (m > 11) { m = 0; y += 1; }
+    guard += 1;
   }
   return out;
 }
@@ -568,15 +583,22 @@ function renderExpensesSection() {
 
 // SOUS-VUE 2A : CALENDRIER + PANNEAU D'ANALYSE CONTEXTUEL
 function renderCalendarAndAnalysis() {
+  if (isBeforeTrackingMonth(state.calYear, state.calMonth)) {
+    state.calYear = TRACKING_START_YEAR;
+    state.calMonth = TRACKING_START_MONTH;
+  }
   const y = state.calYear;
   const m = state.calMonth;
+  const atMinCal = y === TRACKING_START_YEAR && m === TRACKING_START_MONTH;
+  $('calPrev').disabled = atMinCal;
+  $('calPrev').style.opacity = atMinCal ? '0.35' : '';
   const monthPrefix = `${y}-${String(m + 1).padStart(2, '0')}`;
   const monthDate = new Date(y, m, 1);
   const monthLbl = monthDate.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
   $('calMonthLbl').textContent = monthLbl;
 
-  const exps = (state.data?.expenses || []).filter((e) => e.confirmed && String(e.date || '').startsWith(monthPrefix));
-  const incs = (state.data?.incomes || []).filter((i) => String(i.date || '').startsWith(monthPrefix));
+  const exps = (state.data?.expenses || []).filter((e) => e.confirmed && isTrackedDate(e.date) && String(e.date || '').startsWith(monthPrefix));
+  const incs = (state.data?.incomes || []).filter((i) => isTrackedDate(i.date) && String(i.date || '').startsWith(monthPrefix));
   const subOccs = buildSubOccurrencesForMonth(state.data?.subscriptions, y, m);
 
   const byDay = new Map();
@@ -797,16 +819,16 @@ function renderJournal() {
 
   const paidSubs = state.journalPeriod === 'month'
     ? buildSubOccurrencesForMonth(state.data?.subscriptions, now.getFullYear(), now.getMonth()).filter((s) => s.paid)
-    : buildPaidSubsRange(state.data?.subscriptions, -5, 0);
+    : buildPaidSubsSinceStart(state.data?.subscriptions);
 
-  const incomeRows = (state.data?.incomes || []).map((inc) => ({
+  const incomeRows = (state.data?.incomes || []).filter((inc) => isTrackedDate(inc.date)).map((inc) => ({
     ...inc,
     isIncome: true
   }));
 
   const combined = [
     ...incomeRows,
-    ...(state.data?.expenses || []).filter((e) => e.confirmed),
+    ...(state.data?.expenses || []).filter((e) => e.confirmed && isTrackedDate(e.date)),
     ...paidSubs
   ].sort((a, b) => String(b.date).localeCompare(String(a.date)));
 
@@ -942,9 +964,9 @@ function renderSubscriptionsTab() {
 // SOUS-VUE 2C : BILAN & CASHFLOW DÉTAILLÉ
 function computePeriodData(scope, year, month) {
   const d = state.data || {};
-  const allExps = (d.expenses || []).filter((e) => e.confirmed);
-  const allIncs = d.incomes || [];
-  const allTransfers = (d.transfers || []).filter((t) => String(t.status || 'Validé').toLowerCase().includes('valid'));
+  const allExps = (d.expenses || []).filter((e) => e.confirmed && isTrackedDate(e.date));
+  const allIncs = (d.incomes || []).filter((i) => isTrackedDate(i.date));
+  const allTransfers = (d.transfers || []).filter((t) => isTrackedDate(t.date) && String(t.status || 'Validé').toLowerCase().includes('valid'));
   const subs = d.subscriptions || [];
   const now = new Date();
   const curY = now.getFullYear();
@@ -1044,9 +1066,19 @@ function computePeriodData(scope, year, month) {
 function renderBilanTab() {
   if (!state.data) return;
   const scope = state.bilanScope;
+  if (scope === 'month' && isBeforeTrackingMonth(state.bilanYear, state.bilanMonth)) {
+    state.bilanYear = TRACKING_START_YEAR;
+    state.bilanMonth = TRACKING_START_MONTH;
+  } else if (scope === 'year' && state.bilanYear < TRACKING_START_YEAR) {
+    state.bilanYear = TRACKING_START_YEAR;
+  }
   document.querySelectorAll('[data-b-scope]').forEach((b) => b.classList.toggle('active', b.dataset.bScope === scope));
   $('bilanPrev').style.visibility = scope === 'all' ? 'hidden' : 'visible';
   $('bilanNext').style.visibility = scope === 'all' ? 'hidden' : 'visible';
+  const atMinBilan = (scope === 'month' && state.bilanYear === TRACKING_START_YEAR && state.bilanMonth === TRACKING_START_MONTH)
+    || (scope === 'year' && state.bilanYear <= TRACKING_START_YEAR);
+  $('bilanPrev').disabled = atMinBilan;
+  $('bilanPrev').style.opacity = atMinBilan ? '0.35' : '';
 
   const p = computePeriodData(scope, state.bilanYear, state.bilanMonth);
   $('bilanPeriodLbl').textContent = p.label;
@@ -1615,8 +1647,13 @@ document.querySelectorAll('.hero-card[data-kpi-group]').forEach((card) => {
 
 // Calendrier + panneau contextuel
 $('calPrev').addEventListener('click', () => {
+  if (state.calYear === TRACKING_START_YEAR && state.calMonth === TRACKING_START_MONTH) return;
   state.calMonth -= 1;
   if (state.calMonth < 0) { state.calMonth = 11; state.calYear -= 1; }
+  if (isBeforeTrackingMonth(state.calYear, state.calMonth)) {
+    state.calYear = TRACKING_START_YEAR;
+    state.calMonth = TRACKING_START_MONTH;
+  }
   state.selectedDay = null;
   renderCalendarAndAnalysis();
 });
@@ -1703,10 +1740,17 @@ $('bilanScopeSwitch').addEventListener('click', (e) => {
   renderBilanTab();
 });
 $('bilanPrev').addEventListener('click', () => {
-  if (state.bilanScope === 'year') state.bilanYear -= 1;
-  else {
+  if (state.bilanScope === 'year') {
+    if (state.bilanYear <= TRACKING_START_YEAR) return;
+    state.bilanYear -= 1;
+  } else {
+    if (state.bilanYear === TRACKING_START_YEAR && state.bilanMonth === TRACKING_START_MONTH) return;
     state.bilanMonth -= 1;
     if (state.bilanMonth < 0) { state.bilanMonth = 11; state.bilanYear -= 1; }
+    if (isBeforeTrackingMonth(state.bilanYear, state.bilanMonth)) {
+      state.bilanYear = TRACKING_START_YEAR;
+      state.bilanMonth = TRACKING_START_MONTH;
+    }
   }
   renderBilanTab();
 });
