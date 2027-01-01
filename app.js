@@ -25,7 +25,6 @@ const nowInit = new Date();
 const state = {
   view: 'cockpit',
   expSub: 'calendar', // 'calendar' | 'journal' | 'bilan'
-  donutMode: 'funds', // 'funds' | 'spending'
   data: null,
   calYear: nowInit.getFullYear(),
   calMonth: nowInit.getMonth(),
@@ -225,76 +224,27 @@ function renderGrandDonut() {
   if (!d) return;
   const k = d.kpis || {};
   const pat = d.patrimoine || {};
-  const mode = state.donutMode;
+  $('donutHubTitle').textContent = '🍩 Répartition de tous mes fonds';
+  const centerTitle = 'Patrimoine Net';
 
-  document.querySelectorAll('[data-donut-mode]').forEach((b) => {
-    b.classList.toggle('active', b.dataset.donutMode === mode);
-  });
+  const accById = new Map((d.accounts || []).map((a) => [a.id, a]));
+  const sgAcc = accById.get('SG');
+  const boAcc = accById.get('BOURSO');
+  const la = pat.livretA || {};
+  const peaCash = Number(pat.peaCash || 0);
+  const peaTitles = Math.max(0, Number(pat.peaTotal || 0) - peaCash);
+  const etfPartsCount = (pat.etfs || []).reduce((s, e) => s + Number(e.shares || 0), 0);
 
-  let slices = [];
-  let centerTitle = 'Patrimoine Net';
-
-  if (mode === 'funds') {
-    $('donutHubTitle').textContent = '🍩 Répartition de tous mes fonds';
-    centerTitle = 'Patrimoine Net';
-
-    const accById = new Map((d.accounts || []).map((a) => [a.id, a]));
-    const sgAcc = accById.get('SG');
-    const boAcc = accById.get('BOURSO');
-    const la = pat.livretA || {};
-    const peaCash = Number(pat.peaCash || 0);
-    const peaTitles = Math.max(0, Number(pat.peaTotal || 0) - peaCash);
-    const etfPartsCount = (pat.etfs || []).reduce((s, e) => s + Number(e.shares || 0), 0);
-
-    slices = [
-      { id: 'SG', group: 'liquid', name: 'Société Générale', sub: 'Compte Courant • **** 3234', foot: `Disponible : ${eur(sgAcc?.available ?? k.sgSolde)}`, value: Math.max(0, Number(k.sgSolde || 0)), color: '#06b6d4', accId: 'SG' },
-      { id: 'BOURSO', group: 'liquid', name: 'Boursorama', sub: 'Compte Courant • Principal', foot: `Disponible : ${eur(boAcc?.available ?? k.boursoSolde)}`, value: Math.max(0, Number(k.boursoSolde || 0)), color: '#3b82f6', accId: 'BOURSO' },
-      { id: 'LIVRET_A', group: 'invest', name: 'Livret A', sub: 'Société Générale • 1,7 % net', foot: `Objectif : ${eur(la.goal || 10000)} • +${eur(la.annualInterest || 0)}/an`, value: Math.max(0, Number(k.livretASolde || 0)), color: '#10b981', accId: 'LIVRET_A' },
-      peaTitles > 0
-        ? { id: 'PEA', group: 'invest', name: 'PEA — Espèces', sub: 'Boursorama • Cash disponible', foot: 'Prêt à investir en ETF', value: Math.max(0, peaCash), color: '#8b5cf6', accId: 'PEA' }
-        : { id: 'PEA', group: 'invest', name: 'PEA', sub: 'Boursorama • Bourse & ETF', foot: `${etfPartsCount} part(s) ETF • Espèces ${eur(peaCash)}`, value: Math.max(0, Number(k.peaSolde || 0)), color: '#8b5cf6', accId: 'PEA' }
-    ];
-    if (peaTitles > 0) {
-      slices.push({ id: 'PEA_ETF', group: 'invest', name: 'PEA — Titres ETF', sub: 'Boursorama • Cours live', foot: `Plus-value : ${(pat.peaPnl >= 0 ? '+' : '') + eur(pat.peaPnl || 0)}`, value: peaTitles, color: '#a855f7', accId: null });
-    }
-  } else {
-    const now = new Date();
-    const curMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const monthName = now.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
-    $('donutHubTitle').textContent = `📊 Dépenses de ${monthName}`;
-    centerTitle = 'Total du mois';
-
-    const catMap = new Map();
-    const catCount = new Map();
-    (d.expenses || []).filter((e) => e.confirmed && String(e.date || '').startsWith(curMonth)).forEach((e) => {
-      const c = e.category || 'Autre';
-      catMap.set(c, (catMap.get(c) || 0) + e.amount);
-      catCount.set(c, (catCount.get(c) || 0) + 1);
-    });
-    const activeSubs = (d.subscriptions || []).filter((s) => s.active);
-    const subsTotal = activeSubs.reduce((s, x) => s + Number(x.monthly || 0), 0);
-    if (subsTotal > 0) {
-      catMap.set('__SUBS__', subsTotal);
-      catCount.set('__SUBS__', activeSubs.length);
-    }
-
-    slices = Array.from(catMap.entries())
-      .sort((a, b) => b[1] - a[1])
-      .map(([key, val], i) => {
-        const isSub = key === '__SUBS__';
-        const cnt = catCount.get(key) || 1;
-        const meta = isSub ? { icon: '🔄', color: '#8b5cf6' } : catInfo(key);
-        return {
-          id: 'CAT_' + i,
-          group: 'spend',
-          name: isSub ? '🔄 Charges fixes (Abos)' : `${meta.icon} ${key}`,
-          sub: isSub ? `${cnt} abonnement(s) actif(s)` : `${cnt} achat${cnt > 1 ? 's' : ''} ce mois-ci`,
-          value: Math.round(val * 100) / 100,
-          color: meta.color,
-          accId: null,
-          filterCat: key
-        };
-      });
+  const slices = [
+    { id: 'SG', group: 'liquid', name: 'Société Générale', sub: 'Compte Courant • **** 3234', foot: `Disponible : ${eur(sgAcc?.available ?? k.sgSolde)}`, value: Math.max(0, Number(k.sgSolde || 0)), color: '#06b6d4', accId: 'SG' },
+    { id: 'BOURSO', group: 'liquid', name: 'Boursorama', sub: 'Compte Courant • Principal', foot: `Disponible : ${eur(boAcc?.available ?? k.boursoSolde)}`, value: Math.max(0, Number(k.boursoSolde || 0)), color: '#3b82f6', accId: 'BOURSO' },
+    { id: 'LIVRET_A', group: 'invest', name: 'Livret A', sub: 'Société Générale • 1,7 % net', foot: `Objectif : ${eur(la.goal || 10000)} • +${eur(la.annualInterest || 0)}/an`, value: Math.max(0, Number(k.livretASolde || 0)), color: '#10b981', accId: 'LIVRET_A' },
+    peaTitles > 0
+      ? { id: 'PEA', group: 'invest', name: 'PEA — Espèces', sub: 'Boursorama • Cash disponible', foot: 'Prêt à investir en ETF', value: Math.max(0, peaCash), color: '#8b5cf6', accId: 'PEA' }
+      : { id: 'PEA', group: 'invest', name: 'PEA', sub: 'Boursorama • Bourse & ETF', foot: `${etfPartsCount} part(s) ETF • Espèces ${eur(peaCash)}`, value: Math.max(0, Number(k.peaSolde || 0)), color: '#8b5cf6', accId: 'PEA' }
+  ];
+  if (peaTitles > 0) {
+    slices.push({ id: 'PEA_ETF', group: 'invest', name: 'PEA — Titres ETF', sub: 'Boursorama • Cours live', foot: `Plus-value : ${(pat.peaPnl >= 0 ? '+' : '') + eur(pat.peaPnl || 0)}`, value: peaTitles, color: '#a855f7', accId: null });
   }
 
   const total = slices.reduce((s, x) => s + x.value, 0);
@@ -325,25 +275,22 @@ function renderGrandDonut() {
     return seg;
   }).join('');
 
-  let fuseHtml = '';
-  if (mode === 'funds') {
-    const liqVal = slices.filter((x) => x.group === 'liquid').reduce((a, b) => a + b.value, 0);
-    const invVal = slices.filter((x) => x.group === 'invest').reduce((a, b) => a + b.value, 0);
-    const liqLen = (liqVal / total) * C;
-    const invLen = (invVal / total) * C;
-    const liqDraw = invVal > 0 ? Math.max(3, liqLen - gap) : C;
-    const invDraw = liqVal > 0 ? Math.max(3, invLen - gap) : C;
+  const liqVal = slices.filter((x) => x.group === 'liquid').reduce((a, b) => a + b.value, 0);
+  const invVal = slices.filter((x) => x.group === 'invest').reduce((a, b) => a + b.value, 0);
+  const liqLen = (liqVal / total) * C;
+  const invLen = (invVal / total) * C;
+  const liqDraw = invVal > 0 ? Math.max(3, liqLen - gap) : C;
+  const invDraw = liqVal > 0 ? Math.max(3, invLen - gap) : C;
 
-    fuseHtml = `
-      <circle class="donut-fuse" data-fuse="all" cx="134" cy="134" r="${r}" fill="none"
-        stroke="url(#gradGlobal)" stroke-width="35" stroke-dasharray="${C.toFixed(2)} 0" transform="rotate(-90 134 134)"/>
-      ${liqVal > 0 ? `<circle class="donut-fuse" data-fuse="liquid" cx="134" cy="134" r="${r}" fill="none"
-        stroke="url(#gradLiquid)" stroke-width="35" stroke-dasharray="${liqDraw.toFixed(2)} ${(C - liqDraw).toFixed(2)}"
-        stroke-dashoffset="0" transform="rotate(-90 134 134)"/>` : ''}
-      ${invVal > 0 ? `<circle class="donut-fuse" data-fuse="invest" cx="134" cy="134" r="${r}" fill="none"
-        stroke="url(#gradInvest)" stroke-width="35" stroke-dasharray="${invDraw.toFixed(2)} ${(C - invDraw).toFixed(2)}"
-        stroke-dashoffset="${(-liqLen).toFixed(2)}" transform="rotate(-90 134 134)"/>` : ''}`;
-  }
+  const fuseHtml = `
+    <circle class="donut-fuse" data-fuse="all" cx="134" cy="134" r="${r}" fill="none"
+      stroke="url(#gradGlobal)" stroke-width="35" stroke-dasharray="${C.toFixed(2)} 0" transform="rotate(-90 134 134)"/>
+    ${liqVal > 0 ? `<circle class="donut-fuse" data-fuse="liquid" cx="134" cy="134" r="${r}" fill="none"
+      stroke="url(#gradLiquid)" stroke-width="35" stroke-dasharray="${liqDraw.toFixed(2)} ${(C - liqDraw).toFixed(2)}"
+      stroke-dashoffset="0" transform="rotate(-90 134 134)"/>` : ''}
+    ${invVal > 0 ? `<circle class="donut-fuse" data-fuse="invest" cx="134" cy="134" r="${r}" fill="none"
+      stroke="url(#gradInvest)" stroke-width="35" stroke-dasharray="${invDraw.toFixed(2)} ${(C - invDraw).toFixed(2)}"
+      stroke-dashoffset="${(-liqLen).toFixed(2)}" transform="rotate(-90 134 134)"/>` : ''}`;
 
   wrap.innerHTML = `
     <svg class="donut-svg" viewBox="0 0 268 268" aria-label="${esc(centerTitle)}">
@@ -474,16 +421,6 @@ function renderGrandDonut() {
     el.addEventListener('mouseleave', () => setFocus(null));
     el.addEventListener('click', (ev) => {
       if (ev.target.closest('[data-quick-rec]')) return;
-      const s = slices.find((x) => x.id === el.dataset.slice);
-      if (mode === 'spending' && s && s.filterCat) {
-        $('expFilterCategory').value = s.filterCat;
-        $('expSearch').value = '';
-        state.journalPeriod = 'month';
-        switchView('expenses');
-        switchExpSub('journal');
-        renderJournal();
-        return;
-      }
       setFocus(el.dataset.slice);
     });
   });
@@ -1668,19 +1605,12 @@ $('btnSettingsMob').addEventListener('click', openSettings);
 // KPI Hover -> Fusion des arcs du Grand Donut
 document.querySelectorAll('.hero-card[data-kpi-group]').forEach((card) => {
   card.addEventListener('mouseenter', () => {
-    if (state.donutMode !== 'funds' || !donutFocusCtrl) return;
+    if (!donutFocusCtrl) return;
     donutFocusCtrl.setFocus(null, card.dataset.kpiGroup);
   });
   card.addEventListener('mouseleave', () => {
     if (donutFocusCtrl) donutFocusCtrl.setFocus(null, null);
   });
-});
-
-$('donutModeSwitch').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-donut-mode]');
-  if (!b) return;
-  state.donutMode = b.dataset.donutMode;
-  renderGrandDonut();
 });
 
 // Calendrier + panneau contextuel
