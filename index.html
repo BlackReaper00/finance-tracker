@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="./logo.png">
   <link rel="manifest" href="./manifest.json">
   <title>Finance Tracker</title>
-  <link rel="stylesheet" href="./style.css?v=29">
+  <link rel="stylesheet" href="./style.css?v=30">
 </head>
 <body>
   <div class="app-shell">
@@ -260,14 +260,14 @@
           </div>
         </div>
 
-        <!-- SOUS-VUE 2C : BILAN & CASHFLOW DÉTAILLÉ (NOUVEAU) -->
+        <!-- SOUS-VUE 2C : BILAN & CASHFLOW DÉTAILLÉ (3 BLOCS PROPRES) -->
         <div id="exp-sub-bilan" class="exp-subview">
           <!-- Barre de contrôle période -->
           <div class="bilan-toolbar">
             <div class="cal-nav" id="bilanMonthNav">
-              <button class="btn-secondary btn-sm" id="bilanPrev" title="Mois précédent">◀</button>
+              <button class="btn-secondary btn-sm" id="bilanPrev" title="Période précédente">◀</button>
               <strong class="cal-month-lbl" id="bilanPeriodLbl">—</strong>
-              <button class="btn-secondary btn-sm" id="bilanNext" title="Mois suivant">▶</button>
+              <button class="btn-secondary btn-sm" id="bilanNext" title="Période suivante">▶</button>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
               <div class="seg-switch" id="bilanScopeSwitch">
@@ -279,42 +279,41 @@
             </div>
           </div>
 
-          <!-- BLOC 1 : CASCADE DU CASHFLOW -->
+          <!-- Bandeau rapide si le mois en cours est encore vierge -->
+          <div id="bilanEmptyBanner" class="bilan-empty-banner hidden"></div>
+
+          <!-- BLOC 1 : SYNTHÈSE CASHFLOW (4 CHIFFRES LIMPIDES + BARRE COHÉRENTE) -->
           <div class="panel">
             <div class="panel-head">
               <div>
-                <h2>🌊 Cascade du Cashflow</h2>
-                <p class="panel-sub" id="bilanCascadeSub">Ce qui rentre, ce qui sort en fixe, ce qui sort en variable et ce qu'il te reste réellement</p>
+                <h2>📊 Synthèse Cashflow</h2>
+                <p class="panel-sub" id="bilanSummarySub">Gains − Sorties = Solde des comptes, puis ce que tu as réellement épargné</p>
               </div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                <span class="pill-badge ok" id="bilanPlacedRatePill">🏦 Épargné : —</span>
-                <span class="pill-badge" id="bilanSavingsRatePill">⚖️ Net : —</span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <button type="button" class="btn-emerald btn-sm hidden" id="btnBilanTransferSurplus">🏦 Virer vers Livret A →</button>
               </div>
             </div>
 
-            <div class="cascade-grid">
-              <div class="cascade-step st-in">
+            <div class="bilan-kpi-grid">
+              <div class="bilan-kpi st-in">
                 <span class="cascade-lbl">💰 Gains encaissés</span>
                 <strong class="cascade-val" id="bilanIn">—</strong>
                 <span class="cascade-pct" id="bilanInSub">—</span>
               </div>
-              <div class="cascade-op">−</div>
-              <div class="cascade-step st-fix">
-                <span class="cascade-lbl">🔄 Charges fixes</span>
-                <strong class="cascade-val" id="bilanFix">—</strong>
-                <span class="cascade-pct" id="bilanFixPct">—</span>
+              <div class="bilan-kpi st-out">
+                <span class="cascade-lbl">💸 Sorties totales</span>
+                <strong class="cascade-val" id="bilanOut">—</strong>
+                <span class="cascade-pct" id="bilanOutSub">—</span>
               </div>
-              <div class="cascade-op">−</div>
-              <div class="cascade-step st-var">
-                <span class="cascade-lbl">🛍️ Achats variables</span>
-                <strong class="cascade-val" id="bilanVar">—</strong>
-                <span class="cascade-pct" id="bilanVarPct">—</span>
-              </div>
-              <div class="cascade-op">=</div>
-              <div class="cascade-step st-net" id="bilanNetCard">
-                <span class="cascade-lbl">⚖️ Reste net</span>
+              <div class="bilan-kpi st-net" id="bilanNetCard">
+                <span class="cascade-lbl">⚖️ Solde de la période</span>
                 <strong class="cascade-val" id="bilanNet">—</strong>
                 <span class="cascade-pct" id="bilanNetSub">—</span>
+              </div>
+              <div class="bilan-kpi st-save">
+                <span class="cascade-lbl">🏦 Épargné (Livret A + PEA)</span>
+                <strong class="cascade-val" id="bilanSaved">—</strong>
+                <span class="cascade-pct" id="bilanSavedSub">—</span>
               </div>
             </div>
 
@@ -326,51 +325,18 @@
               </div>
               <div class="waterfall-legend" id="bilanBarLegend"></div>
             </div>
+
+            <!-- Indicateur mensuel compact (masqué automatiquement en Année / Tout) -->
+            <div id="bilanMonthBudgetStrip" class="bilan-budget-strip hidden"></div>
           </div>
 
-          <!-- BLOC 2 : MOTEUR DE BUDGET DYNAMIQUE & ÉPARGNE RÉELLE -->
-          <div class="panel" id="bilanDynamicPanel">
-            <div class="panel-head">
-              <div>
-                <h2>🎯 Budget Dynamique & Épargne placée</h2>
-                <p class="panel-sub" id="bilanDynFormula">—</p>
-              </div>
-              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                <span class="pill-badge" id="bilanDynModePill">—</span>
-                <button type="button" class="btn-emerald btn-sm hidden" id="btnBilanTransferSurplus">🏦 Virer vers Livret A →</button>
-              </div>
-            </div>
-
-            <div class="dyn-kpi-grid">
-              <div class="dyn-box">
-                <span class="muted">Reste après charges fixes</span>
-                <strong id="bilanAfterFixed">—</strong>
-                <span class="muted" id="bilanAfterFixedSub">Gains − Abonnements</span>
-              </div>
-              <div class="dyn-box">
-                <span class="muted">Enveloppe achats libres</span>
-                <strong id="bilanVarAllow">—</strong>
-                <span class="muted" id="bilanVarAllowSub">—</span>
-              </div>
-              <div class="dyn-box">
-                <span class="muted">🏦 Réellement épargné (Livret A + PEA)</span>
-                <strong id="bilanSaveCompare">—</strong>
-                <div class="progress-track" style="height:6px;margin:4px 0 2px;">
-                  <div class="progress-fill emerald" id="bilanSaveBar" style="width:0%"></div>
-                </div>
-                <span class="muted" id="bilanSaveCompareSub">—</span>
-              </div>
-            </div>
-            <div class="budget-verdict" id="bilanDynVerdict">—</div>
-          </div>
-
-          <!-- BLOC 3 : DÉTAIL CÔTE À CÔTE (GAINS vs DÉPENSES) -->
+          <!-- BLOC 2 : DÉTAIL CÔTE À CÔTE (REVENUS & ÉPARGNE | OÙ PART MON ARGENT) -->
           <div class="panel-grid">
             <div class="panel">
               <div class="panel-head">
                 <div>
-                  <h2>💰 Détail de mes Gains</h2>
-                  <p class="panel-sub" id="bilanGainsSub">Répartition par source & revenus en attente</p>
+                  <h2>💰 Revenus & Épargne</h2>
+                  <p class="panel-sub" id="bilanGainsSub">Entrées encaissées et virements vers Livret A / PEA</p>
                 </div>
                 <button type="button" class="btn-emerald btn-sm" id="btnBilanAddInc">+ Revenu</button>
               </div>
@@ -380,8 +346,8 @@
             <div class="panel">
               <div class="panel-head">
                 <div>
-                  <h2>💸 Détail de mes Dépenses</h2>
-                  <p class="panel-sub" id="bilanSpendSub">Catégories & ratio Utile vs Plaisir</p>
+                  <h2>💸 Où part mon argent</h2>
+                  <p class="panel-sub" id="bilanSpendSub">Clique sur une catégorie pour la voir dans le Journal</p>
                 </div>
                 <button type="button" class="btn-primary btn-sm" id="btnBilanAddExp">+ Dépense</button>
               </div>
@@ -389,16 +355,17 @@
             </div>
           </div>
 
-          <!-- BLOC 4 : ÉVOLUTION SUR 6 MOIS -->
+          <!-- BLOC 3 : ÉVOLUTION MENSUELLE (DEPUIS NOV. 2026 AVEC AXE Y) -->
           <div class="panel">
             <div class="panel-head">
               <div>
-                <h2>📈 Évolution mensuelle (6 derniers mois)</h2>
-                <p class="panel-sub">Comparatif Entrées vs Sorties — clique sur un mois pour ouvrir son bilan</p>
+                <h2>📈 Évolution mensuelle</h2>
+                <p class="panel-sub">Depuis novembre 2026 — clique sur un mois pour ouvrir son bilan</p>
               </div>
               <div class="cal-legend" style="margin:0;">
-                <span><i class="cal-swatch s-inc"></i> Entrées</span>
-                <span><i class="cal-swatch s3"></i> Sorties (Fixes + Achats)</span>
+                <span><i class="cal-swatch s-inc"></i> Gains</span>
+                <span><i class="cal-swatch s3"></i> Sorties</span>
+                <span><i class="cal-swatch s-sub"></i> Épargné</span>
               </div>
             </div>
             <div id="bilanHistoryChart" class="history-chart"></div>
@@ -830,6 +797,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="./app.js?v=29"></script>
+  <script src="./app.js?v=30"></script>
 </body>
 </html>

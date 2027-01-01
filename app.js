@@ -1083,108 +1083,92 @@ function renderBilanTab() {
   const p = computePeriodData(scope, state.bilanYear, state.bilanMonth);
   $('bilanPeriodLbl').textContent = p.label;
 
-  // 1. Cascade du Cashflow
+  // Bandeau rapide si le mois sélectionné est encore vide (ex. 1er janvier)
+  const emptyBanner = $('bilanEmptyBanner');
+  const isPeriodEmpty = p.sumIn === 0 && p.sumOut === 0 && p.savedNet === 0;
+  if (scope === 'month' && isPeriodEmpty && !atMinBilan) {
+    let prevY = state.bilanYear;
+    let prevM = state.bilanMonth - 1;
+    if (prevM < 0) { prevM = 11; prevY -= 1; }
+    const prevLbl = new Date(prevY, prevM, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+    emptyBanner.innerHTML = `
+      <span>📅 <b>${esc(p.label)}</b> ne contient encore aucune opération enregistrée.</span>
+      <button type="button" class="btn-primary btn-sm" id="btnBilanJumpPrev">Voir ${esc(prevLbl)} →</button>
+    `;
+    emptyBanner.classList.remove('hidden');
+    $('btnBilanJumpPrev').addEventListener('click', () => {
+      state.bilanYear = prevY;
+      state.bilanMonth = prevM;
+      renderBilanTab();
+    });
+  } else {
+    emptyBanner.classList.add('hidden');
+  }
+
+  // 1. SYNTHÈSE CASHFLOW (4 CHIFFRES LIMPIDES)
+  const placedRate = p.sumIn > 0 ? Math.round((p.savedNet / p.sumIn) * 1000) / 10 : 0;
+  const pendAmt = p.pendingIncs.reduce((s, i) => s + i.amount, 0);
+
   $('bilanIn').textContent = p.sumIn > 0 ? `+${eur(p.sumIn)}` : '0,00 €';
-  $('bilanInSub').textContent = `${p.receivedIncs.length} entrée(s) encaissée(s)`;
-  $('bilanFix').textContent = `-${eur(p.sumFix)}`;
-  $('bilanFixPct').textContent = p.sumIn > 0 ? `${Math.round((p.sumFix / p.sumIn) * 100)} % des gains` : `${p.subOccs.length} prélèvement(s)`;
-  $('bilanVar').textContent = `-${eur(p.sumVar)}`;
-  $('bilanVarPct').textContent = p.sumIn > 0 ? `${Math.round((p.sumVar / p.sumIn) * 100)} % des gains` : `${p.exps.length} achat(s)`;
+  $('bilanInSub').textContent = pendAmt > 0
+    ? `${p.receivedIncs.length} encaissée(s) • +${eur(pendAmt)} en attente`
+    : `${p.receivedIncs.length} entrée(s) encaissée(s)`;
+
+  $('bilanOut').textContent = p.sumOut > 0 ? `-${eur(p.sumOut)}` : '0,00 €';
+  $('bilanOutSub').textContent = `Fixes ${eur(p.sumFix)} • Achats ${eur(p.sumVar)}`;
+
   $('bilanNet').textContent = `${p.net > 0 ? '+' : ''}${eur(p.net)}`;
   $('bilanNetCard').classList.toggle('neg', p.net < 0);
+  $('bilanNetSub').textContent = p.net > 0
+    ? 'Gains − Sorties (excédent)'
+    : (p.net < 0 ? 'Gains − Sorties (déficit)' : 'Équilibre parfait');
 
-  const saveRate = p.sumIn > 0 ? Math.round((p.net / p.sumIn) * 1000) / 10 : 0;
-  const placedRate = p.sumIn > 0 ? Math.round((p.savedNet / p.sumIn) * 1000) / 10 : 0;
-  $('bilanNetSub').textContent = p.net >= 0 ? 'Excédent conservé' : 'Déficit sur la période';
-
-  const placedPill = $('bilanPlacedRatePill');
-  if (p.savedNet > 0) {
-    placedPill.textContent = p.sumIn > 0
-      ? `🏦 Épargné : ${placedRate} % (${eur(p.savedNet)})`
-      : `🏦 Épargné : ${eur(p.savedNet)}`;
-    placedPill.className = 'pill-badge ok';
-  } else if (p.savedNet < 0) {
-    placedPill.textContent = `🏦 Retrait épargne : ${eur(p.savedNet)}`;
-    placedPill.className = 'pill-badge err';
-  } else {
-    placedPill.textContent = '🏦 Placé : 0 % (0,00 €)';
-    placedPill.className = 'pill-badge';
-  }
-
-  const ratePill = $('bilanSavingsRatePill');
-  if (p.sumIn <= 0) {
-    ratePill.textContent = p.sumOut > 0 ? 'Aucune entrée sur la période' : 'Période vierge';
-    ratePill.className = 'pill-badge ' + (p.sumOut > 0 ? 'warn' : '');
-  } else {
-    ratePill.textContent = `⚖️ Net : ${saveRate} %`;
-    ratePill.className = 'pill-badge ' + (saveRate >= 50 ? 'ok' : saveRate > 0 ? 'warn' : 'err');
-  }
-
-  const base = Math.max(p.sumIn, p.sumOut, 1);
-  const fixW = (p.sumFix / base) * 100;
-  const varW = (p.sumVar / base) * 100;
-  const savW = p.net > 0 ? Math.max(0, 100 - fixW - varW) : 0;
-  $('bilanBarFix').style.width = `${fixW.toFixed(1)}%`;
-  $('bilanBarVar').style.width = `${varW.toFixed(1)}%`;
-  $('bilanBarVar').className = 'bicolor-seg ' + (p.net < 0 ? 'over' : 'var');
-  $('bilanBarSave').style.width = `${savW.toFixed(1)}%`;
-  $('bilanBarLegend').innerHTML = `
-    <span><i class="dot-inline fixed"></i> Fixes : <b>${eur(p.sumFix)}</b> (${Math.round(fixW)} %)</span>
-    <span><i class="dot-inline var"></i> Variables : <b>${eur(p.sumVar)}</b> (${Math.round(varW)} %)</span>
-    <span><i class="dot-inline free"></i> ${p.net >= 0 ? 'Épargne nette' : 'Déficit'} : <b style="color:${p.net >= 0 ? '#34d399' : '#f87171'};">${p.net > 0 ? '+' : ''}${eur(p.net)}</b></span>
-  `;
-
-  // 2. Budget Dynamique (sur le mois sélectionné, ou agrégé)
-  const cashVal = Number(state.data?.kpis?.tresorerie || 0);
-  const dyn = computeDynamicBudget(p.sumIn, p.sumFix, p.sumVar, cashVal);
-  $('bilanDynFormula').textContent = dyn.isSurvival
-    ? `Mode Survie : plancher achats libres fixé à ${eur(dyn.rules.survivalFloor)} • Runway cash : ${dyn.runwayMonths} mois`
-    : `Règle active : ${dyn.rules.savingsRate} % épargne cible / ${100 - dyn.rules.savingsRate} % achats libres sur le reste après charges fixes`;
-
-  const dPill = $('bilanDynModePill');
-  dPill.textContent = dyn.isSurvival ? '🛡️ Mode Survie' : `🚀 Mode Normal (${dyn.rules.savingsRate} % épargne)`;
-  dPill.className = 'pill-badge ' + (dyn.status === 'ok' ? 'ok' : dyn.status === 'warn' ? 'warn' : 'err');
-
-  $('bilanAfterFixed').textContent = `${dyn.afterFixed > 0 ? '+' : ''}${eur(dyn.afterFixed)}`;
-  $('bilanAfterFixed').style.color = dyn.afterFixed > 0 ? '#34d399' : '#f87171';
-  $('bilanAfterFixedSub').textContent = `${eur(p.sumIn)} − ${eur(p.sumFix)} fixes`;
-
-  $('bilanVarAllow').textContent = `${eur(p.sumVar)} / ${eur(dyn.varAllowance)}`;
-  $('bilanVarAllow').style.color = dyn.varDelta >= 0 ? '#60a5fa' : '#f87171';
-  $('bilanVarAllowSub').textContent = dyn.varDelta >= 0
-    ? `Marge restante : +${eur(dyn.varDelta)}`
-    : `Dépassement de ${eur(Math.abs(dyn.varDelta))}`;
-
-  const targetPct = !dyn.isSurvival && dyn.savingsTarget > 0
-    ? Math.min(100, Math.max(0, Math.round((p.savedNet / dyn.savingsTarget) * 100)))
-    : (p.savedNet > 0 ? 100 : 0);
-  $('bilanSaveCompare').textContent = dyn.isSurvival
-    ? eur(p.savedNet)
-    : `${eur(p.savedNet)} / ${eur(dyn.savingsTarget)}`;
-  $('bilanSaveCompare').style.color = p.savedNet >= dyn.savingsTarget && !dyn.isSurvival ? '#34d399' : (p.savedNet > 0 ? '#6ee7b7' : '#c4b5fd');
-  $('bilanSaveBar').style.width = `${targetPct}%`;
-
+  $('bilanSaved').textContent = p.savedNet > 0 ? `+${eur(p.savedNet)}` : eur(p.savedNet);
   const splitParts = [];
   if (p.savedLivret > 0) splitParts.push(`Livret A ${eur(p.savedLivret)}`);
   if (p.savedPea > 0) splitParts.push(`PEA ${eur(p.savedPea)}`);
   if (p.withdrawnSavings > 0) splitParts.push(`Retrait -${eur(p.withdrawnSavings)}`);
-  const splitStr = splitParts.length ? splitParts.join(' • ') : 'Aucun virement épargne sur la période';
-  $('bilanSaveCompareSub').textContent = dyn.isSurvival
-    ? `${splitStr} • Cash : ${eur(cashVal)}`
-    : `${targetPct} % de la cible (${placedRate} % des gains) • ${splitStr}`;
+  $('bilanSavedSub').textContent = splitParts.length
+    ? `${p.sumIn > 0 ? `${placedRate} % des gains • ` : ''}${splitParts.join(' • ')}`
+    : 'Aucun virement épargne';
 
-  const bv = $('bilanDynVerdict');
-  if (p.savedNet > 0 && !dyn.isSurvival) {
-    const extraInfo = p.savedNet >= dyn.savingsTarget
-      ? `✅ Bravo : tu as déjà placé ${eur(p.savedNet)} (${placedRate} % de tes gains), objectif de ${eur(dyn.savingsTarget)} atteint !`
-      : `🏦 Tu as déjà viré ${eur(p.savedNet)} (${placedRate} % des gains, ${targetPct} % de ta cible de ${eur(dyn.savingsTarget)}). ${p.net > p.savedNet ? `Il reste ${eur(p.net - p.savedNet)} d'excédent plaçable.` : `Attention : tu as placé ${eur(p.savedNet - Math.max(0, p.net))} de plus que le solde net du mois (pris sur ta trésorerie).`}`;
-    bv.textContent = extraInfo;
-    bv.className = 'budget-verdict ' + (p.savedNet >= dyn.savingsTarget ? 'ok' : (p.net >= 0 ? 'ok' : 'warn'));
+  // Barre 100 % mathématiquement cohérente (jamais 2 pourcentages contradictoires)
+  if (p.sumIn === 0 && p.sumOut === 0) {
+    $('bilanBarFix').style.width = '0%';
+    $('bilanBarVar').style.width = '0%';
+    $('bilanBarSave').style.width = '0%';
+    $('bilanBarLegend').innerHTML = '<span class="muted">Aucune opération sur cette période.</span>';
+  } else if (p.sumIn > 0 && p.net >= 0) {
+    const fixW = (p.sumFix / p.sumIn) * 100;
+    const varW = (p.sumVar / p.sumIn) * 100;
+    const restW = Math.max(0, 100 - fixW - varW);
+    $('bilanBarFix').style.width = `${fixW.toFixed(1)}%`;
+    $('bilanBarVar').style.width = `${varW.toFixed(1)}%`;
+    $('bilanBarVar').className = 'bicolor-seg var';
+    $('bilanBarSave').style.width = `${restW.toFixed(1)}%`;
+    $('bilanBarLegend').innerHTML = `
+      <span>Base : <b>100 % des gains (${eur(p.sumIn)})</b></span>
+      <span><i class="dot-inline fixed"></i> Fixes : <b>${eur(p.sumFix)}</b> (${Math.round(fixW)} %)</span>
+      <span><i class="dot-inline var"></i> Achats : <b>${eur(p.sumVar)}</b> (${Math.round(varW)} %)</span>
+      <span><i class="dot-inline free"></i> Reste sur comptes : <b style="color:#34d399;">+${eur(p.net)}</b> (${Math.round(restW)} %)</span>
+    `;
   } else {
-    bv.textContent = dyn.verdict;
-    bv.className = 'budget-verdict ' + dyn.status;
+    const fixW = p.sumOut > 0 ? (p.sumFix / p.sumOut) * 100 : 0;
+    const varW = Math.max(0, 100 - fixW);
+    $('bilanBarFix').style.width = `${fixW.toFixed(1)}%`;
+    $('bilanBarVar').style.width = `${varW.toFixed(1)}%`;
+    $('bilanBarVar').className = 'bicolor-seg over';
+    $('bilanBarSave').style.width = '0%';
+    $('bilanBarLegend').innerHTML = `
+      <span>Base : <b>100 % des sorties (${eur(p.sumOut)})</b></span>
+      <span><i class="dot-inline fixed"></i> Fixes : <b>${eur(p.sumFix)}</b> (${Math.round(fixW)} %)</span>
+      <span><i class="dot-inline var"></i> Achats : <b>${eur(p.sumVar)}</b> (${Math.round(varW)} %)</span>
+      <span><b style="color:#f87171;">Déficit : ${eur(p.net)}</b></span>
+    `;
   }
 
+  // Bandeau Budget Mensuel (affiché UNIQUEMENT en vue Mois quand la période n'est pas vide)
+  const budgetStrip = $('bilanMonthBudgetStrip');
   const trBtn = $('btnBilanTransferSurplus');
   const unplacedSurplus = Math.round((p.net - Math.max(0, p.savedNet)) * 100) / 100;
   if (unplacedSurplus >= 5 && scope === 'month') {
@@ -1195,7 +1179,26 @@ function renderBilanTab() {
     trBtn.classList.add('hidden');
   }
 
-  // 3A. Détail des Gains (par source + en attente)
+  if (scope === 'month' && !isPeriodEmpty) {
+    const cashVal = Number(state.data?.kpis?.tresorerie || 0);
+    const dyn = computeDynamicBudget(p.sumIn, p.sumFix, p.sumVar, cashVal);
+    const badgeCls = dyn.status === 'ok' ? 'ok' : (dyn.status === 'warn' ? 'warn' : 'err');
+    const badgeTxt = dyn.isSurvival ? '🛡️ Mode Survie' : `🚀 Règle ${dyn.rules.savingsRate} % épargne`;
+    const varColor = dyn.varDelta >= 0 ? '#60a5fa' : '#f87171';
+    const varMsg = dyn.varDelta >= 0 ? `marge +${eur(dyn.varDelta)}` : `dépassé de ${eur(Math.abs(dyn.varDelta))}`;
+    budgetStrip.innerHTML = `
+      <span class="pill-badge ${badgeCls}">${badgeTxt}</span>
+      <div class="strip-items">
+        <span>Achats libres : <b style="color:${varColor};">${eur(p.sumVar)} / ${eur(dyn.varAllowance)}</b> (${varMsg})</span>
+        ${!dyn.isSurvival ? `<span>Cible épargne : <b style="color:#c4b5fd;">${eur(p.savedNet)} / ${eur(dyn.savingsTarget)}</b></span>` : `<span>Runway cash : <b>${dyn.runwayMonths} mois</b></span>`}
+      </div>
+    `;
+    budgetStrip.classList.remove('hidden');
+  } else {
+    budgetStrip.classList.add('hidden');
+  }
+
+  // 2A. Détail Revenus & Virements Épargne (bien séparés)
   const srcMap = new Map();
   p.receivedIncs.forEach((inc) => {
     const key = inc.category || inc.source || 'Autre revenu';
@@ -1217,7 +1220,7 @@ function renderBilanTab() {
     : '<div class="empty-mini">Aucun revenu encaissé sur cette période.</div>';
 
   const incItemsHtml = p.receivedIncs.length
-    ? `<div class="mini-section-title" style="margin-top:14px;">Opérations encaissées</div>
+    ? `<div class="mini-section-title" style="margin-top:14px;">Entrées encaissées</div>
        <div class="mini-list">${p.receivedIncs.map((inc) => `
         <div class="mini-row is-inc">
           <div class="mini-row-left">
@@ -1228,39 +1231,42 @@ function renderBilanTab() {
         </div>`).join('')}</div>`
     : '';
 
-  const allPending = (state.data?.incomes || []).filter((i) => !i.received);
-  const pendHtml = allPending.length
-    ? `<div class="mini-section-title" style="margin-top:14px;">⏳ Revenus en attente d'encaissement</div>
-       <div class="mini-list">${allPending.map((inc) => `
-        <div class="mini-row is-inc is-future">
-          <div class="mini-row-left">
-            <b>💰 ${esc(inc.label)}</b>
-            <span class="muted">${esc(inc.date)} • ${esc(fmtAccLabel(inc.account))} • ${esc(inc.status)}</span>
-          </div>
-          <div class="mini-row-right">
-            <b class="tx-amount sim">+${eur(inc.amount)}</b>
-            <button type="button" class="btn-emerald btn-sm" data-inc-id="${esc(inc.id)}" data-next="Encaissé">🟢 Encaisser</button>
-          </div>
-        </div>`).join('')}</div>`
+  const savedTrHtml = p.savingTransfers.length
+    ? `<div class="bilan-section-sep">
+         <div class="mini-section-title">🏦 Virements vers Épargne (hors gains)</div>
+         <div class="mini-list">${p.savingTransfers.map((t) => `
+          <div class="mini-row is-tr">
+            <div class="mini-row-left">
+              <b>🏦 ${esc(fmtAccLabel(t.from))} → ${esc(fmtAccLabel(t.to))}</b>
+              <span class="muted">${esc(t.date)} • ${esc(t.note || 'Épargne')}</span>
+            </div>
+            <div class="mini-row-right">
+              <b class="tx-amount ${t.dir === 'in' ? 'pos' : 'neg'}">${t.dir === 'in' ? '+' : '-'}${eur(t.amount)}</b>
+            </div>
+          </div>`).join('')}</div>
+       </div>`
     : '';
 
-  const savedTrHtml = p.savingTransfers.length
-    ? `<div class="mini-section-title" style="margin-top:14px;">🏦 Virements vers Épargne & Investissement (${p.sumIn > 0 ? placedRate + ' % des gains' : eur(p.savedNet)})</div>
-       <div class="mini-list">${p.savingTransfers.map((t) => `
-        <div class="mini-row is-tr">
-          <div class="mini-row-left">
-            <b>🏦 ${esc(fmtAccLabel(t.from))} → ${esc(fmtAccLabel(t.to))}</b>
-            <span class="muted">${esc(t.date)} • ${esc(t.note || 'Épargne')}</span>
-          </div>
-          <div class="mini-row-right">
-            <b class="tx-amount ${t.dir === 'in' ? 'pos' : 'neg'}">${t.dir === 'in' ? '+' : '-'}${eur(t.amount)}</b>
-          </div>
-        </div>`).join('')}</div>`
+  const pendHtml = p.pendingIncs.length
+    ? `<div class="bilan-section-sep">
+         <div class="mini-section-title">⏳ Revenus en attente sur la période</div>
+         <div class="mini-list">${p.pendingIncs.map((inc) => `
+          <div class="mini-row is-inc is-future">
+            <div class="mini-row-left">
+              <b>💰 ${esc(inc.label)}</b>
+              <span class="muted">${esc(inc.date)} • ${esc(fmtAccLabel(inc.account))} • ${esc(inc.status)}</span>
+            </div>
+            <div class="mini-row-right">
+              <b class="tx-amount sim">+${eur(inc.amount)}</b>
+              <button type="button" class="btn-emerald btn-sm" data-inc-id="${esc(inc.id)}" data-next="Encaissé">🟢 Encaisser</button>
+            </div>
+          </div>`).join('')}</div>
+       </div>`
     : '';
 
   $('bilanGainsBody').innerHTML = gainsBars + incItemsHtml + savedTrHtml + pendHtml;
 
-  // 3B. Détail des Dépenses (catégories + Utile vs Plaisir)
+  // 2B. Détail des Dépenses (catégories cliquables + Utile vs Plaisir)
   const catMap = new Map();
   p.exps.forEach((e) => catMap.set(e.category || 'Autre', (catMap.get(e.category || 'Autre') || 0) + e.amount));
   if (p.sumFix > 0) catMap.set('__SUBS__', p.sumFix);
@@ -1305,50 +1311,98 @@ function renderBilanTab() {
 
   $('bilanSpendBody').innerHTML = spendBars + qualityHtml;
 
-  // 4. Graphique SVG des 6 derniers mois
-  const anchorY = scope === 'month' ? state.bilanYear : new Date().getFullYear();
-  const anchorM = scope === 'month' ? state.bilanMonth : new Date().getMonth();
-  const months = [];
-  for (let off = -5; off <= 0; off++) {
-    const dt = new Date(anchorY, anchorM + off, 1);
-    const md = computePeriodData('month', dt.getFullYear(), dt.getMonth());
-    months.push({
-      y: dt.getFullYear(),
-      m: dt.getMonth(),
-      short: dt.toLocaleDateString('fr-FR', { month: 'short' }).replace('.', ''),
+  // 3. VRAI GRAPHIQUE MENSUEL AVEC AXE Y VERTICAL (DEPUIS NOV. 2026 UNIQUEMENT)
+  const now = new Date();
+  const endY = Math.max(now.getFullYear(), scope === 'month' ? state.bilanYear : now.getFullYear());
+  const endM = endY === now.getFullYear()
+    ? Math.max(now.getMonth(), scope === 'month' && state.bilanYear === endY ? state.bilanMonth : now.getMonth())
+    : (scope === 'month' ? state.bilanMonth : 11);
+
+  const allMonths = [];
+  let cy = TRACKING_START_YEAR;
+  let cm = TRACKING_START_MONTH;
+  let guard = 0;
+  while ((cy < endY || (cy === endY && cm <= endM)) && guard < 120) {
+    const md = computePeriodData('month', cy, cm);
+    allMonths.push({
+      y: cy,
+      m: cm,
+      short: new Date(cy, cm, 1).toLocaleDateString('fr-FR', { month: 'short' }).replace('.', ''),
       inVal: md.sumIn,
       outVal: md.sumOut,
+      savVal: Math.max(0, md.savedNet),
       net: md.net
     });
+    cm += 1;
+    if (cm > 11) { cm = 0; cy += 1; }
+    guard += 1;
+  }
+  const months = allMonths.slice(-12);
+
+  const rawMax = Math.max(40, ...months.flatMap((x) => [x.inVal, x.outVal, x.savVal]));
+  const stepOptions = [10, 20, 25, 50, 100, 200, 250, 500, 1000];
+  const yStep = stepOptions.find((st) => Math.ceil(rawMax / st) <= 5) || Math.ceil(rawMax / 4 / 100) * 100;
+  const tickCount = Math.max(3, Math.ceil(rawMax / yStep));
+  const maxV = tickCount * yStep;
+
+  const leftPad = 56;
+  const rightPad = 18;
+  const topPad = 24;
+  const botPad = 48;
+  const chartH = 175;
+  const H = topPad + chartH + botPad;
+  const W = Math.max(580, leftPad + rightPad + months.length * 130);
+  const plotW = W - leftPad - rightPad;
+  const slotW = plotW / Math.max(1, months.length);
+  const barW = Math.min(26, Math.max(14, Math.floor((slotW - 34) / 3)));
+  const barGap = 5;
+  const groupW = barW * 3 + barGap * 2;
+
+  let gridSvg = `<line x1="${leftPad}" y1="${topPad}" x2="${leftPad}" y2="${topPad + chartH}" stroke="rgba(148,163,184,0.35)" stroke-width="1.2"/>`;
+  for (let t = 0; t <= tickCount; t++) {
+    const val = t * yStep;
+    const yPos = topPad + chartH - (val / maxV) * chartH;
+    gridSvg += `
+      <line x1="${leftPad}" y1="${yPos.toFixed(1)}" x2="${W - rightPad}" y2="${yPos.toFixed(1)}"
+        stroke="${t === 0 ? 'rgba(148,163,184,0.35)' : 'rgba(148,163,184,0.12)'}"
+        ${t === 0 ? '' : 'stroke-dasharray="4 4"'} stroke-width="1"/>
+      <text x="${leftPad - 8}" y="${(yPos + 4).toFixed(1)}" text-anchor="end" fill="#8b9bb4" font-size="11" font-weight="700">${val}€</text>`;
   }
 
-  const maxV = Math.max(50, ...months.flatMap((x) => [x.inVal, x.outVal]));
-  const W = 720, H = 195, topPad = 26, botPad = 34, chartH = H - topPad - botPad;
-  const slotW = W / months.length;
-
   const colsSvg = months.map((mo, i) => {
-    const cx = i * slotW + slotW / 2;
-    const hIn = Math.max(mo.inVal > 0 ? 4 : 0, (mo.inVal / maxV) * chartH);
-    const hOut = Math.max(mo.outVal > 0 ? 4 : 0, (mo.outVal / maxV) * chartH);
-    const yIn = topPad + chartH - hIn;
-    const yOut = topPad + chartH - hOut;
+    const cx = leftPad + i * slotW + slotW / 2;
+    const x0 = cx - groupW / 2;
+    const bars = [
+      { v: mo.inVal, col: '#10b981', lbl: '#34d399' },
+      { v: mo.outVal, col: '#f87171', lbl: '#fca5a5' },
+      { v: mo.savVal, col: '#a78bfa', lbl: '#c4b5fd' }
+    ];
     const active = scope === 'month' && mo.y === state.bilanYear && mo.m === state.bilanMonth;
-    const netTxt = mo.inVal === 0 && mo.outVal === 0 ? '—' : `${mo.net > 0 ? '+' : ''}${Math.round(mo.net)}€`;
+    const netTxt = mo.inVal === 0 && mo.outVal === 0 ? 'Vierge' : `Net ${mo.net > 0 ? '+' : ''}${Math.round(mo.net)}€`;
     const netCol = mo.net > 0 ? '#34d399' : (mo.net < 0 ? '#f87171' : '#64748b');
+
+    const barsHtml = bars.map((b, bi) => {
+      const bx = x0 + bi * (barW + barGap);
+      const bh = b.v > 0 ? Math.max(4, (b.v / maxV) * chartH) : 0;
+      const by = topPad + chartH - bh;
+      const valTxt = b.v > 0 ? `${Math.round(b.v)}€` : '';
+      return `
+        ${bh > 0 ? `<rect class="h-bar" x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW}" height="${bh.toFixed(1)}" rx="5" fill="${b.col}"/>` : `<rect x="${bx.toFixed(1)}" y="${(topPad + chartH - 2).toFixed(1)}" width="${barW}" height="2" rx="1" fill="rgba(148,163,184,0.18)"/>`}
+        ${valTxt ? `<text x="${(bx + barW / 2).toFixed(1)}" y="${(by - 5).toFixed(1)}" text-anchor="middle" fill="${b.lbl}" font-size="10.5" font-weight="800">${valTxt}</text>` : ''}`;
+    }).join('');
 
     return `
       <g class="history-bar-col" data-hist-y="${mo.y}" data-hist-m="${mo.m}">
-        ${active ? `<rect x="${(cx - 44).toFixed(1)}" y="4" width="88" height="${H - 8}" rx="10" fill="rgba(59,130,246,0.1)" stroke="rgba(59,130,246,0.35)"/>` : ''}
-        <text x="${cx.toFixed(1)}" y="19" text-anchor="middle" fill="${netCol}" font-size="11.5" font-weight="800">${netTxt}</text>
-        <rect x="${(cx - 24).toFixed(1)}" y="${yIn.toFixed(1)}" width="21" height="${hIn.toFixed(1)}" rx="5" fill="#10b981"/>
-        <rect x="${(cx + 3).toFixed(1)}" y="${yOut.toFixed(1)}" width="21" height="${hOut.toFixed(1)}" rx="5" fill="#f87171"/>
-        <text x="${cx.toFixed(1)}" y="${H - 12}" text-anchor="middle" fill="${active ? '#f8fafc' : '#94a3b8'}" font-size="12" font-weight="${active ? '800' : '600'}" style="text-transform:capitalize;">${esc(mo.short)} ${String(mo.y).slice(2)}</text>
+        ${active ? `<rect x="${(cx - Math.min(slotW * 0.45, groupW / 2 + 18)).toFixed(1)}" y="4" width="${(Math.min(slotW * 0.9, groupW + 36)).toFixed(1)}" height="${H - 8}" rx="12" fill="rgba(59,130,246,0.1)" stroke="rgba(59,130,246,0.38)"/>` : ''}
+        ${barsHtml}
+        <text x="${cx.toFixed(1)}" y="${(topPad + chartH + 19).toFixed(1)}" text-anchor="middle" fill="${active ? '#f8fafc' : '#cbd5e1'}" font-size="12.5" font-weight="800" style="text-transform:capitalize;">${esc(mo.short)} ${String(mo.y).slice(2)}</text>
+        <text x="${cx.toFixed(1)}" y="${(topPad + chartH + 35).toFixed(1)}" text-anchor="middle" fill="${netCol}" font-size="11" font-weight="700">${netTxt}</text>
       </g>`;
   }).join('');
 
   $('bilanHistoryChart').innerHTML = `
-    <svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:460px;height:auto;display:block;">
-      <line x1="10" y1="${topPad + chartH}" x2="${W - 10}" y2="${topPad + chartH}" stroke="rgba(148,163,184,0.2)" stroke-width="1"/>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:100%;min-width:460px;height:auto;display:block;">
+      ${gridSvg}
       ${colsSvg}
     </svg>`;
 }
